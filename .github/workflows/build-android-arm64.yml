@@ -88,12 +88,12 @@ jobs:
           APK="$(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*.apk' | head -n 1)"
           test -n "$APK"
           cp "$APK" ../../dist/Readest-Android-ARM64-debug.apk
-          ls -lh ../../dist/Readest-Android-ARM64-release.apk
+          ls -lh ../../dist/Readest-Android-ARM64-debug.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Readest-Android-ARM64
-          path: dist/Readest-Android-ARM64-release.apk
+          path: dist/Readest-Android-ARM64-debug.apk
           if-no-files-found: error
           retention-days: 14
