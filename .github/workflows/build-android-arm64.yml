@@ -62,6 +62,12 @@ jobs:
           rm -rf src-tauri/gen/android
           pnpm tauri android init
           git checkout -- src-tauri/gen/android/app
+          mkdir -p src-tauri/gen/android/app/src/main/res/values
+          cat > src-tauri/gen/android/app/src/main/res/values/ic_launcher_colors.xml <<'EOF'
+          <resources>
+            <color name="ic_launcher_background">#3DDC84</color>
+          </resources>
+          EOF
 
       - name: Build debug APK
         working-directory: apps/readest-app
