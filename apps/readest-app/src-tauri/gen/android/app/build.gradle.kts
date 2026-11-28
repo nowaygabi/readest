@@ -97,8 +97,12 @@ android {
         }
         getByName("release") {
             isMinifyEnabled = true
-            if (keystorePropertiesFile.exists()) {
-                signingConfig = signingConfigs.getByName("signing")
+            // Use the configured release key when available; otherwise sign with
+            // the Android debug key so CI produces an installable sideload APK.
+            signingConfig = if (keystorePropertiesFile.exists()) {
+                signingConfigs.getByName("signing")
+            } else {
+                signingConfigs.getByName("debug")
             }
             proguardFiles(
                 *fileTree(".") { include("**/*.pro") }
