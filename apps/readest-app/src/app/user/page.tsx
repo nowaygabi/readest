@@ -530,17 +530,20 @@ const ProfilePage = () => {
                   </div>
                 ) : (
                   <>
-                    <div className='flex flex-col gap-y-8 px-2 sm:px-6'>
-                      <PlansComparison
-                        availablePlans={availablePlans}
-                        userPlan={userProfilePlan}
-                        customizationPurchased={customizationPurchased}
-                        gift={gift}
-                        giftPrices={giftPrices}
-                        onSubscribe={buyThroughIAP ? handleIAPSubscribe : handleStripeSubscribe}
-                        onGiftCard={handleGiftCard}
-                      />
-                    </div>
+                    {/* This custom build does not display subscription or upgrade offers. */}
+                    {false && (
+                      <div className='flex flex-col gap-y-8 px-2 sm:px-6'>
+                        <PlansComparison
+                          availablePlans={availablePlans}
+                          userPlan={userProfilePlan}
+                          customizationPurchased={customizationPurchased}
+                          gift={gift}
+                          giftPrices={giftPrices}
+                          onSubscribe={buyThroughIAP ? handleIAPSubscribe : handleStripeSubscribe}
+                          onGiftCard={handleGiftCard}
+                        />
+                      </div>
+                    )}
                     <div className='flex flex-col gap-y-8 px-6'>
                       <AccountActions
                         userEmail={userEmail}
