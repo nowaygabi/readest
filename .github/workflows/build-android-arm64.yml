@@ -63,7 +63,9 @@ jobs:
           rm -rf src-tauri/gen/android
           pnpm tauri android init
           git checkout -- src-tauri/gen/android/app
-          cp -R src-tauri/icons/android/. src-tauri/gen/android/app/src/main/res/
+          for dir in src-tauri/icons/android/mipmap-hdpi src-tauri/icons/android/mipmap-mdpi src-tauri/icons/android/mipmap-xhdpi src-tauri/icons/android/mipmap-xxhdpi src-tauri/icons/android/mipmap-xxxhdpi; do
+            cp -R "$dir/." "src-tauri/gen/android/app/src/main/res/$(basename "$dir")/"
+          done
 
       - name: Build release APK
         working-directory: apps/readest-app
