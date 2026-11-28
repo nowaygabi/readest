@@ -62,29 +62,24 @@ jobs:
           rm -rf src-tauri/gen/android
           pnpm tauri android init
           git checkout -- src-tauri/gen/android/app
-          mkdir -p src-tauri/gen/android/app/src/main/res/values
-          cat > src-tauri/gen/android/app/src/main/res/values/ic_launcher_colors.xml <<'EOF'
-          <resources>
-            <color name="ic_launcher_background">#3DDC84</color>
-          </resources>
-          EOF
+          cp -R src-tauri/icons/android/. src-tauri/gen/android/app/src/main/res/
 
-      - name: Build debug APK
+      - name: Build release APK
         working-directory: apps/readest-app
         env:
           NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/28.2.13676358
         run: |
-          pnpm tauri android build --debug -t aarch64
+          pnpm tauri android build -t aarch64
           mkdir -p ../../dist
           APK="$(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*.apk' | head -n 1)"
           test -n "$APK"
-          cp "$APK" ../../dist/Readest-Android-ARM64-debug.apk
-          ls -lh ../../dist/Readest-Android-ARM64-debug.apk
+          cp "$APK" ../../dist/Readest-Android-ARM64-release.apk
+          ls -lh ../../dist/Readest-Android-ARM64-release.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Readest-Android-ARM64
-          path: dist/Readest-Android-ARM64-debug.apk
+          path: dist/Readest-Android-ARM64-release.apk
           if-no-files-found: error
           retention-days: 14
