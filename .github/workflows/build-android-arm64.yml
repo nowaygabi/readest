@@ -56,12 +56,6 @@ jobs:
       - name: Prepare app vendors
         run: pnpm --filter @readest/readest-app setup-vendors
 
-      - name: Initialize Android project
-        working-directory: apps/readest-app
-        run: |
-          rm -rf src-tauri/gen/android
-          pnpm tauri android init
-
       - name: Build debug APK
         working-directory: apps/readest-app
         env:
