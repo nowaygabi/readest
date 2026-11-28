@@ -7,6 +7,7 @@ on:
     paths:
       - 'apps/readest-app/src/utils/access.ts'
       - 'apps/readest-app/src/app/user/page.tsx'
+      - 'apps/readest-app/src/services/sync/providers/gdrive/GoogleDriveProvider.ts'
       - '.github/workflows/build-android-arm64.yml'
 
 permissions:
