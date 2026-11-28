@@ -589,18 +589,54 @@ class DriveProviderImpl {
   }
 
   /**
-   * Find a directly-nested child by name under `parentId`. Returns the
-   * deterministic (lexicographically smallest) id when multiple same-named
-   * children exist, so racing resolvers converge on one; null when none exist.
+   * Find a directly-nested child by name under `parentId`. When duplicate
+   * folders exist, prefer the one that already contains the Readest library
+   * markers instead of choosing an arbitrary id: this prevents a newly-created
+   * empty /Readest folder from shadowing the user's existing library.
    */
   private async findChild(name: string, parentId: string): Promise<string | null> {
     const res = await this.authedFetch(listUrl(listQuery(name, parentId)), HTTP_GET);
     await this.ensureOk(res, 'list', name);
     const data = (await res.json()) as DriveFileListPage;
-    const ids = (data.files ?? []).map((f) => f.id);
-    if (ids.length === 0) return null;
-    ids.sort();
-    return ids[0]!;
+    const candidates = data.files ?? [];
+    if (candidates.length === 0) return null;
+    if (candidates.length === 1) return candidates[0]!.id;
+
+    // Only inspect duplicate folders. A valid Readest sync root contains
+    // library.json and/or the books directory; an empty duplicate should lose.
+    const ranked = await Promise.all(
+      candidates.map(async (candidate) => {
+        if (candidate.mimeType !== FOLDER_MIME) {
+          return { id: candidate.id, score: -1 };
+        }
+        let hasLibraryIndex = false;
+        let hasBooksDirectory = false;
+        let pageToken: string | undefined;
+        do {
+          const childrenRes = await this.authedFetch(
+            listUrl(childrenQuery(candidate.id), pageToken),
+            HTTP_GET,
+          );
+          await this.ensureOk(childrenRes, 'list', name);
+          const children = (await childrenRes.json()) as DriveFileListPage;
+          for (const child of children.files ?? []) {
+            if (child.name === 'library.json' && child.mimeType !== FOLDER_MIME)
+              hasLibraryIndex = true;
+            if (child.name === 'books' && child.mimeType === FOLDER_MIME)
+              hasBooksDirectory = true;
+          }
+          pageToken = children.nextPageToken;
+        } while (pageToken);
+        return {
+          id: candidate.id,
+          score: (hasLibraryIndex ? 2 : 0) + (hasBooksDirectory ? 1 : 0),
+        };
+      }),
+    );
+
+    // Stable tie-break only when neither candidate has stronger library evidence.
+    ranked.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
+    return ranked[0]!.id;
   }
 
   /** Create an empty folder named `name` under `parentId`; return its new id. */
