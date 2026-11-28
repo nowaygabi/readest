@@ -56,6 +56,13 @@ jobs:
       - name: Prepare app vendors
         run: pnpm --filter @readest/readest-app setup-vendors
 
+      - name: Generate Android Gradle project
+        working-directory: apps/readest-app
+        run: |
+          rm -rf src-tauri/gen/android
+          pnpm tauri android init
+          git checkout -- src-tauri/gen/android/app
+
       - name: Build debug APK
         working-directory: apps/readest-app
         env:
