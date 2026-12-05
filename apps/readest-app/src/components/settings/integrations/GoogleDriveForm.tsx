@@ -105,7 +105,7 @@ const GoogleDriveForm: React.FC = () => {
         ...folderDetails,
         'This inspection only reads metadata. Google grants this app access to the items you selected; no file contents were copied, moved, renamed, or deleted.',
       ];
-      if (folders.some((folder) => folder.canListChildren === false || folder.visibleChildren === 0)) {
+      if (folders.some((folder) => folder.canListChildren !== true || folder.visibleChildren === 0)) {
         details.push(
           'A folder appearing here does not prove its books are accessible. The next recovery step may require selecting the book files individually.',
         );
