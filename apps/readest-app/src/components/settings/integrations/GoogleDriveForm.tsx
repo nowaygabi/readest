@@ -8,6 +8,7 @@ import { eventDispatcher } from '@/utils/event';
 import {
   runGoogleDriveConnect,
   runGoogleDriveDisconnect,
+  runGoogleDrivePickerInspection,
 } from '@/services/sync/providers/gdrive/googleDriveConnect';
 import { hasValidWebDriveToken } from '@/services/sync/providers/gdrive/auth/webTokenStore';
 import { Tips } from '../primitives';
@@ -51,6 +52,8 @@ const GoogleDriveForm: React.FC = () => {
   const isActive = !!stored?.enabled;
   const isConfigured = !!stored?.accountLabel;
   const [isConnecting, setIsConnecting] = useState(false);
+  const [isInspectingLibrary, setIsInspectingLibrary] = useState(false);
+  const [inspectionSummary, setInspectionSummary] = useState<string | null>(null);
 
   // On web the access token is short-lived (no refresh token) and lives in
   // sessionStorage, so an active connection can sit with an expired/absent
@@ -73,6 +76,76 @@ const GoogleDriveForm: React.FC = () => {
       accountLabel === undefined ? s : { ...s, googleDrive: { ...s.googleDrive, accountLabel } },
     );
   };
+
+  const handleInspectOldLibrary = async () => {
+    if (isInspectingLibrary) return;
+    setIsInspectingLibrary(true);
+    setInspectionSummary(null);
+    try {
+      const report = await runGoogleDrivePickerInspection();
+      const folders = report.items.filter(
+        (item) => item.mimeType === 'application/vnd.google-apps.folder',
+      );
+      const files = report.items.filter(
+        (item) => item.mimeType !== 'application/vnd.google-apps.folder',
+      );
+      const downloadableFiles = files.filter((item) => item.canDownload === true).length;
+      const folderDetails = folders.map((folder) => {
+        if (folder.canListChildren === false) {
+          return `${folder.name}: folder visible, contents not listable`;
+        }
+        if (folder.visibleChildren === 0) {
+          return `${folder.name}: no child items visible to this app`;
+        }
+        return `${folder.name}: ${folder.visibleChildren} child item(s) visible`;
+      });
+      const details = [
+        `Picker selected ${report.selectedCount} item(s): ${folders.length} folder(s) and ${files.length} file(s).`,
+        `${downloadableFiles} selected file(s) report download capability.`,
+        ...folderDetails,
+        'This was a read-only check. Nothing was copied, moved, deleted, or changed.',
+      ];
+      if (folders.some((folder) => folder.canListChildren === false || folder.visibleChildren === 0)) {
+        details.push(
+          'A folder appearing here does not prove its books are accessible. The next recovery step may require selecting the book files individually.',
+        );
+      }
+      setInspectionSummary(details.join(' '));
+      eventDispatcher.dispatch('toast', {
+        type: 'info',
+        message: _('Google Drive access checked'),
+      });
+    } catch (e) {
+      console.warn('[gdrive] Picker inspection failed', e);
+      setInspectionSummary(
+        e instanceof Error ? e.message : _('Could not inspect the selected Google Drive items'),
+      );
+      eventDispatcher.dispatch('toast', {
+        type: 'error',
+        message: _('Could not inspect the selected Google Drive items'),
+      });
+    } finally {
+      setIsInspectingLibrary(false);
+    }
+  };
+
+  const recoveryButton = (
+    <button
+      type='button'
+      onClick={handleInspectOldLibrary}
+      disabled={isInspectingLibrary}
+      className={clsx(primaryButtonClass, isInspectingLibrary && 'opacity-60')}
+    >
+      {isInspectingLibrary ? (
+        <>
+          <span className='loading loading-spinner loading-sm' />
+          {_('Checking Drive access…')}
+        </>
+      ) : (
+        _('Find old library')
+      )}
+    </button>
+  );
 
   const handleConnect = async () => {
     if (isConnecting) return;
@@ -116,7 +189,13 @@ const GoogleDriveForm: React.FC = () => {
           persist={persistGDrive}
           syncNowDisabled={sessionExpired}
         />
-        <div className='flex justify-end'>
+        {inspectionSummary && (
+          <Tips>
+            <li>{inspectionSummary}</li>
+          </Tips>
+        )}
+        <div className='flex justify-end gap-2'>
+          {recoveryButton}
           {sessionExpired ? (
             <button
               type='button'
@@ -146,7 +225,13 @@ const GoogleDriveForm: React.FC = () => {
   if (isConfigured) {
     return (
       <div className='space-y-5'>
+        {inspectionSummary && (
+          <Tips>
+            <li>{inspectionSummary}</li>
+          </Tips>
+        )}
         <div className='flex justify-end gap-2'>
+          {recoveryButton}
           <button type='button' onClick={handleDisconnect} className={disconnectButtonClass}>
             {_('Disconnect')}
           </button>
@@ -168,7 +253,13 @@ const GoogleDriveForm: React.FC = () => {
 
   return (
     <div className='space-y-5'>
-      <div className='flex justify-end pt-1'>
+      {inspectionSummary && (
+        <Tips>
+          <li>{inspectionSummary}</li>
+        </Tips>
+      )}
+      <div className='flex justify-end gap-2 pt-1'>
+        {recoveryButton}
         <button
           type='button'
           onClick={handleConnect}
@@ -187,7 +278,8 @@ const GoogleDriveForm: React.FC = () => {
       </div>
       <Tips>
         <li>{_('Sign-in opens in your browser.')}</li>
-        <li>{_('Readest only accesses the files it creates in your Drive.')}</li>
+        <li>{_('Readest accesses files it creates or that you explicitly select for it.')}</li>
+        <li>{_('Finding an old library performs a read-only access check and does not change your files.')}</li>
       </Tips>
     </div>
   );
