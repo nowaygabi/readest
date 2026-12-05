@@ -83,7 +83,6 @@ const ETHAN = {
   name: 'Ethan',
   lang: 'en-US',
   tier: 'pro' as const,
-  disabled: true,
 };
 vi.mock('@/services/tts/voiceLibrary', () => ({
   loadVoiceLibrary: async () => ({
@@ -172,19 +171,11 @@ describe('TTSPanel sign-in round trip from the voice library', () => {
 
   afterEach(cleanup);
 
-  it('a locked voice leaves for sign-in; coming back reopens the voice library, once', async () => {
-    const { unmount } = await openVoiceLibrary();
+  it('lets a free reader select a Pro-tier voice without an upgrade route', async () => {
+    await openVoiceLibrary();
     fireEvent.click(screen.getByText('Ethan'));
-    expect(state.push).toHaveBeenCalledWith(expect.stringMatching(/^\/auth/));
-    unmount();
-
-    const back = mount();
-    await expectVoiceLibrary();
-    back.unmount();
-
-    // A later open of Settings starts on the panel again.
-    mount();
-    await expectPanel();
+    expect(state.push).not.toHaveBeenCalled();
+    expect(TTSUtils.getDefaultVoice('en')).toEqual({ engine: 'readest-tts', voiceId: ETHAN.id });
   });
 
   it('a Readest Voice preview signed out comes back to the voice library too', async () => {
@@ -197,13 +188,14 @@ describe('TTSPanel sign-in round trip from the voice library', () => {
     await expectVoiceLibrary();
   });
 
-  it('coming back shows the engine that was on show, for that visit only', async () => {
-    const { unmount } = await openVoiceLibrary();
+  it('restores the Readest Voice engine after a signed-out preview round trip', async () => {
+    await openVoiceLibrary();
     const select = screen.getByLabelText('Voice Engine') as HTMLSelectElement;
     const readest = [...select.options].find((o) => o.text === 'Readest Voice')!;
     fireEvent.change(select, { target: { value: readest.value } });
-    fireEvent.click(screen.getByText('Ethan'));
-    unmount();
+    fireEvent.click(screen.getByLabelText('Preview Heart'));
+    expect(state.push).toHaveBeenCalledWith(expect.stringMatching(/^\\/auth/));
+    cleanup();
 
     mount();
     await expectVoiceLibrary();
