@@ -76,6 +76,25 @@ describe('inspectGoogleDrivePickerSelection', () => {
     expect(fetchFn).toHaveBeenCalledTimes(1);
   });
 
+  test('fails closed when a selected folder cannot list its children', async () => {
+    const fetchFn = vi
+      .fn()
+      .mockResolvedValueOnce(
+        json({
+          id: 'FOLDER',
+          name: 'Old library',
+          mimeType: FOLDER_MIME,
+          capabilities: { canListChildren: true },
+        }),
+      )
+      .mockResolvedValueOnce(new Response('', { status: 403 })) as unknown as FetchFn;
+
+    await expect(
+      inspectGoogleDrivePickerSelection(['FOLDER'], 'TOKEN', fetchFn),
+    ).rejects.toThrow(/contents \(HTTP 403\)/);
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+  });
+
   test('inspects explicitly selected files by ID and reports download capability', async () => {
     const fetchFn = vi.fn().mockResolvedValueOnce(
       json({
