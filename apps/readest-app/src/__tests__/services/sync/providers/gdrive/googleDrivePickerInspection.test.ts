@@ -28,8 +28,8 @@ describe('inspectGoogleDrivePickerSelection', () => {
       .mockResolvedValueOnce(
         json({
           files: [
-            { id: 'BOOK_A', name: 'A.epub', mimeType: 'application/epub+zip' },
-            { id: 'BOOK_B', name: 'B.pdf', mimeType: 'application/pdf' },
+            { id: 'BOOK_A', name: 'A.epub', mimeType: 'application/epub+zip', capabilities: { canDownload: true } },
+            { id: 'SUBFOLDER', name: 'Series', mimeType: FOLDER_MIME },
           ],
         }),
       );
@@ -46,8 +46,8 @@ describe('inspectGoogleDrivePickerSelection', () => {
         canListChildren: true,
         canDownload: undefined,
         visibleChildren: 2,
-        visibleFolders: 0,
-        visibleDownloadableFiles: 0,
+        visibleFolders: 1,
+        visibleDownloadableFiles: 1,
       },
     ]);
     expect(mockFetch).toHaveBeenCalledTimes(2);
