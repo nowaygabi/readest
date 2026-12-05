@@ -40,6 +40,7 @@ vi.mock('@/utils/settingsSync', () => ({
 vi.mock('@/services/sync/providers/gdrive/googleDriveConnect', () => ({
   runGoogleDriveConnect: vi.fn(),
   runGoogleDriveDisconnect: vi.fn(async () => {}),
+  runGoogleDrivePickerInspection: vi.fn(),
 }));
 
 import GoogleDriveForm from '@/components/settings/integrations/GoogleDriveForm';
