@@ -120,14 +120,16 @@ A recuperação só estará pronta quando:
 - A tela de integração do Google Drive ganhou a ação **Find old library**, disponível mesmo antes de conectar o sync normal.
 - Essa ação usa um token temporário em memória, não salva nem substitui as credenciais de sincronização e consulta apenas os IDs explicitamente selecionados.
 - O inspetor consulta metadados, `capabilities.canListChildren` e a quantidade de filhos realmente listados; não faz upload, download, cópia, exclusão ou movimentação.
+- A inspeção agora solicita compatibilidade com Shared Drives e pagina a listagem de filhos até esgotar `nextPageToken`.
+- A assinatura TypeScript do callback de OAuth foi alinhada ao payload real (`pickedFileIds: string[]`), evitando incompatibilidade de tipos no fluxo Picker.
 - Foram adicionados testes unitários para parsing, normalização de IDs, validação CSRF, callback Android, configuração isolada do Picker e inspeção de permissões.
-- Foi criado um workflow focado de regressão OAuth/Google Drive para a branch `ultimate-dev`.
+- Foi criado um workflow focado de regressão OAuth/Google Drive, com gatilhos de push e pull request; o workflow Android também contempla alterações da branch e pull requests.
 
 ### Ainda não concluído
 
 - O fluxo Picker já está ligado à ação da tela, mas ainda não foi executado com uma conta Google real.
 - A chamada real à API Drive está implementada, mas ainda não foi validada em dispositivo.
 - Não foi validado se selecionar a pasta permite listar seus descendentes.
-- Os testes e o build ainda não foram executados neste ambiente; os testes adicionados são código versionado, não resultados de execução.
+- Os testes e o build ainda não foram executados: não houve execução do GitHub Actions para a branch ou PR e o ambiente local não consegue resolver `github.com`. Os testes adicionados são código versionado, não resultados de execução.
 
 A próxima etapa é compilar o APK e executar a inspeção em uma pasta descartável. Somente depois de confirmar o comportamento de acesso aos descendentes, executar o mesmo teste na pasta antiga. A inspeção não deve alterar a sincronização normal nem salvar o token temporário. O usuário deve ser informado de que o consentimento concede acesso ao app somente aos itens selecionados, embora a operação de inspeção em si seja composta apenas por leituras.
