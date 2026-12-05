@@ -144,21 +144,15 @@ export const getCustomizationPurchased = (token: string): boolean => {
 };
 
 /**
- * Plans that carry the premium feature set without a separate purchase.
- *
- * `purchase` is deliberately absent. {@link getUserProfilePlan} reports it for
- * anyone holding ANY one-time purchase, which is how a storage add-on
- * presents, so including it would hand every premium feature to a buyer who
- * only wanted more space.
+ * Legacy subscription tiers used by billing/product metadata. This list is
+ * not an entitlement gate in the Ultimate fork.
  */
 export const PREMIUM_PLANS: readonly UserPlan[] = ['plus', 'pro'];
 
 /**
- * Self-hosted deployments unlock every premium feature, signed in or not.
- * There is no store to buy from, and the operator already runs the
- * infrastructure the paywall exists to fund. Read from the runtime config in
- * the browser, and straight from the environment on the server where the
- * window-injected config does not exist.
+ * Whether this deployment is self-hosted. Retained for runtime defaults and
+ * service configuration; Premium client gates are open regardless in Ultimate.
+ * Read runtime config in the browser and environment variables on the server.
  */
 export const isSelfHosted = (): boolean =>
   getRuntimeConfig()?.selfHosted === true ||
@@ -187,9 +181,8 @@ export const getDeviceLimit = (_token: string): number | null => null;
 export const isCustomTranslatorAllowed = (_token: string | null | undefined): boolean => true;
 
 /**
- * Custom TTS services (the user's own OpenAI-compatible speech endpoint) are
- * premium on the same terms as custom translators: requests go straight from
- * the device, so this is a client-side gate.
+ * Custom TTS services use the reader's own OpenAI-compatible endpoint and are
+ * available to every account in the Ultimate fork.
  */
 export const isCustomTTSAllowed = isCustomTranslatorAllowed;
 
