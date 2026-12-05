@@ -36,14 +36,10 @@ export const getUserProfilePlan = (token: string): UserPlan => {
 };
 
 /**
- * Plans that include the "Send to Readest via email" feature: Plus,
- * Pro, and Lifetime (`purchase`). Free users see an upgrade card on
- * the client and get a 403 from the server endpoints that allocate /
- * rotate the address, plus a bounce from the inbound email Worker.
- *
- * Other Send channels (in-app `/send` page, mobile share-sheet, browser
- * extension) stay open to free users — the gate is the personal email
- * inbox only.
+ * Legacy plan list retained for structured API compatibility.
+ * The Ultimate fork does not enforce this plan gate: email-in is available
+ * to every authenticated account, while sender allowlists and inbox limits
+ * remain active anti-abuse controls.
  */
 export const EMAIL_IN_PLANS: readonly UserPlan[] = ['plus', 'pro', 'purchase'];
 
@@ -51,10 +47,8 @@ export const isEmailInPlan = (plan: UserPlan, customizationPurchased: boolean): 
   isCustomizationAllowed(plan, customizationPurchased);
 
 /**
- * Plans that include third-party cloud sync (WebDAV / Google Drive): any paid
- * plan — Plus, Pro, and Lifetime (`purchase`). Free users see an upgrade prompt
- * in Settings and the reader's auto-sync stays off, so syncing to a personal
- * cloud is a premium feature.
+ * Legacy plan list for third-party cloud sync. The Ultimate fork exposes
+ * WebDAV, Google Drive, S3, OneDrive and iCloud configuration to every account.
  */
 export const CLOUD_SYNC_PLANS: readonly UserPlan[] = ['plus', 'pro', 'purchase'];
 
@@ -62,13 +56,9 @@ export const isCloudSyncInPlan = (plan: UserPlan, customizationPurchased: boolea
   isCustomizationAllowed(plan, customizationPurchased);
 
 /**
- * Master switch for the third-party cloud-sync premium paywall. ON: cloud
- * sync (WebDAV / Google Drive / S3) requires a {@link CLOUD_SYNC_PLANS} plan —
- * free users see the provider rows with a Premium badge and an upgrade route
- * instead of the config sub-pages, and a downgraded account's still-selected
- * provider is paused (never a silent fallback to Readest Cloud uploads, #4959).
- * Every gate goes through {@link isCloudSyncAllowed}, so this flag is the
- * whole toggle.
+ * Master switch for the third-party cloud-sync paywall. It stays off in
+ * the Ultimate fork; personal cloud providers are available to every account.
+ * Backend authentication and provider-specific permissions still apply.
  */
 export const CLOUD_SYNC_REQUIRES_PREMIUM = false;
 
@@ -81,10 +71,8 @@ export const isCloudSyncAllowed = (plan: UserPlan, customizationPurchased: boole
   !CLOUD_SYNC_REQUIRES_PREMIUM || isCloudSyncInPlan(plan, customizationPurchased);
 
 /**
- * Plans that include the offline TTS audio cache — pre-downloading a book's
- * Read Aloud audio per chapter so it plays without a network: any paid plan
- * (Plus, Pro, and Lifetime `purchase`). Free users see the download row with a
- * Premium badge and an upgrade route instead of the per-chapter controls.
+ * Legacy plan list for offline TTS caching. The explicit local download
+ * controls are available to every account in the Ultimate fork.
  */
 export const TTS_CACHE_PLANS: readonly UserPlan[] = ['plus', 'pro', 'purchase'];
 
@@ -92,11 +80,8 @@ export const isTTSCacheInPlan = (plan: UserPlan, customizationPurchased: boolean
   isCustomizationAllowed(plan, customizationPurchased);
 
 /**
- * Master switch for the offline-audio premium paywall, mirroring
- * {@link CLOUD_SYNC_REQUIRES_PREMIUM}. ON: pre-downloading TTS audio requires a
- * {@link TTS_CACHE_PLANS} plan. Flipping it off ungates every plan. The
- * automatic playback cache (audio kept as the user listens) is unaffected —
- * only the explicit download UI is gated.
+ * Master switch for the offline-audio paywall. It stays off in the Ultimate
+ * fork; local cache controls are available to every account.
  */
 export const TTS_CACHE_REQUIRES_PREMIUM = false;
 
@@ -104,11 +89,9 @@ export const isTTSCacheAllowed = (plan: UserPlan, customizationPurchased: boolea
   !TTS_CACHE_REQUIRES_PREMIUM || isTTSCacheInPlan(plan, customizationPurchased);
 
 /**
- * Offline Audiobookshelf downloads — storing an ABS audiobook's tracks or an
- * ebook-only item's file on the device so it plays and reads without a
- * network — are a premium feature ({@link isCustomizationAllowed}). Free users
- * see the action with a Premium badge and an upgrade route; streaming stays
- * free. Client-side gate, like the TTS cache.
+ * Offline Audiobookshelf downloads store media locally and are available
+ * to every account in the Ultimate fork. The ABS server's own authorization
+ * and media availability still apply.
  */
 export const isAbsOfflineInPlan = (plan: UserPlan, customizationPurchased: boolean): boolean =>
   isCustomizationAllowed(plan, customizationPurchased);
@@ -123,10 +106,8 @@ export const isAbsOfflineAllowed = (plan: UserPlan, customizationPurchased: bool
   !ABS_OFFLINE_REQUIRES_PREMIUM || isAbsOfflineInPlan(plan, customizationPurchased);
 
 /**
- * Master switch for the Anki paywall: sending words to AnkiDroid, importing a
- * deck back, and the Anki file export are premium ({@link isCustomizationAllowed}).
- * CSV export stays free. Client-side gate, like the TTS cache. Flipping it off
- * ungates every plan.
+ * Master switch for the Anki paywall. It stays off in the Ultimate fork;
+ * local Anki export/import actions are available to every account.
  */
 export const ANKI_REQUIRES_PREMIUM = false;
 
@@ -134,12 +115,9 @@ export const isAnkiAllowed = (plan: UserPlan, customizationPurchased: boolean): 
   !ANKI_REQUIRES_PREMIUM || isCustomizationAllowed(plan, customizationPurchased);
 
 /**
- * Plans that include Nearby BookDrop device pairing — trusted devices whose
- * drops skip the per-transfer confirmation dialog: any paid plan (Plus, Pro,
- * and Lifetime `purchase`). Free users see the pairing affordance with a
- * Premium badge and an upgrade route; plain confirm-every-time transfers stay
- * free. This gate is client-side only (LAN transfers have no server in the
- * path), matching the TTS-cache gate's trust level.
+ * Legacy plan list for Nearby BookDrop pairing. Trusted-device pairing is
+ * available to every account in the Ultimate fork; transfer confirmation and
+ * the existing local-device trust controls remain in place.
  */
 export const NEARBY_PAIRING_PLANS: readonly UserPlan[] = ['plus', 'pro', 'purchase'];
 
@@ -147,11 +125,8 @@ export const isNearbyPairingInPlan = (plan: UserPlan, customizationPurchased: bo
   isCustomizationAllowed(plan, customizationPurchased);
 
 /**
- * Master switch for the pairing paywall, mirroring
- * {@link CLOUD_SYNC_REQUIRES_PREMIUM}. ON: pairing (and therefore
- * confirmation-free drops) requires a {@link NEARBY_PAIRING_PLANS} plan.
- * Flipping it off ungates every plan. Existing pairing records always
- * persist; only the auto-accept behavior is gated.
+ * Master switch for the pairing paywall. It stays off in the Ultimate fork.
+ * Existing pairing records and per-transfer safety controls are preserved.
  */
 export const NEARBY_PAIRING_REQUIRES_PREMIUM = false;
 
@@ -192,23 +167,22 @@ export const isSelfHosted = (): boolean =>
   (process.env['SELF_HOSTED'] || process.env['NEXT_PUBLIC_SELF_HOSTED']) === 'true';
 
 /**
- * The single gate for premium features: a self-hosted deployment, a paid
- * subscription, or the Full Customization unlock bought outright.
+ * Central client-side feature gate. The Ultimate fork returns true for all
+ * plans and purchase states. This does not override authentication, backend
+ * authorization, storage/usage quotas, or paid third-party service limits.
  */
 export const isCustomizationAllowed = (_plan: UserPlan, _customizationPurchased: boolean): boolean => true;
 
 /**
- * How many devices the account may sign in to sync on: three on the Free
- * plan, or null for no limit, which is every other plan, any purchase and a
- * self-hosted deployment.
+ * Device limit for account sign-in. The Ultimate fork has no client-side
+ * device-count limit; backend account-security rules remain independent.
  */
 export const getDeviceLimit = (_token: string): number | null => null;
 
 /**
- * Custom translators (the user's own OpenAI-compatible LLM or DeepL key) are a
- * premium feature. Requests go straight from the device, so this is a
- * client-side gate, like the TTS cache. It reads the session token directly so
- * a reader window never sees a premium user as free while the plan loads.
+ * Custom translators use the reader's own endpoint/key and are available
+ * to every account in the Ultimate fork. The user remains responsible for
+ * their provider's authentication, availability and usage costs.
  */
 export const isCustomTranslatorAllowed = (_token: string | null | undefined): boolean => true;
 
@@ -249,16 +223,16 @@ export const getTranslationQuota = (plan: UserPlan): number => {
 };
 
 /**
- * Plans that include the self-hosted premium TTS engine ("Readest Voice"):
- * Plus and Pro subscriptions only. Unlike EMAIL_IN_PLANS / CLOUD_SYNC_PLANS
- * this deliberately excludes `purchase` (lifetime): synthesis has a recurring
- * per-character GPU cost that a one-time purchase does not fund.
+ * Billing tiers for the hosted Readest Voice service. The client-side
+ * entitlement gate is open in Ultimate, but synthesis remains separately
+ * metered by {@link getTTSQuota}; free and lifetime accounts currently have
+ * zero hosted synthesis quota unless the deployment config overrides it.
  */
 export const TTS_PLANS: readonly UserPlan[] = ['plus', 'pro'];
 
 export const isTTSInPlan = (_plan: UserPlan): boolean => true;
 
-/** A Readest Voice tier: Plus unlocks its voices, Pro unlocks both tiers. */
+/** Voice-tier entitlement is open in Ultimate; service quotas remain separate. */
 export const isVoiceTierInPlan = (_tier: 'plus' | 'pro', _plan: UserPlan): boolean => true;
 
 export const getTTSQuota = (plan: UserPlan): number => {
