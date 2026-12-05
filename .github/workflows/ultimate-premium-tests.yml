@@ -1,0 +1,82 @@
+name: Ultimate premium access regression tests
+
+on:
+  push:
+    branches: [ultimate-dev]
+    paths:
+      - 'apps/readest-app/src/utils/access.ts'
+      - 'apps/readest-app/src/app/user/page.tsx'
+      - 'apps/readest-app/src/components/settings/IntegrationsPanel.tsx'
+      - 'apps/readest-app/src/components/settings/TTSPanel.tsx'
+      - 'apps/readest-app/src/components/settings/TTSVoicesPage.tsx'
+      - 'apps/readest-app/src/pages/api/send/**'
+      - 'apps/readest-app/src/app/api/tts/readest/**'
+      - 'apps/readest-app/workers/send-email/**'
+      - 'apps/readest-app/src/__tests__/utils/**'
+      - 'apps/readest-app/src/__tests__/services/premium-gates-offline.test.ts'
+      - 'apps/readest-app/src/__tests__/services/send-address-plan-gate.test.ts'
+      - 'apps/readest-app/src/__tests__/components/settings/IntegrationsPanel-premium-rows.test.tsx'
+      - 'apps/readest-app/src/__tests__/components/settings/TTSPanel.test.tsx'
+      - '.github/workflows/ultimate-premium-tests.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'apps/readest-app/src/utils/access.ts'
+      - 'apps/readest-app/src/app/user/page.tsx'
+      - 'apps/readest-app/src/components/settings/IntegrationsPanel.tsx'
+      - 'apps/readest-app/src/components/settings/TTSPanel.tsx'
+      - 'apps/readest-app/src/components/settings/TTSVoicesPage.tsx'
+      - 'apps/readest-app/src/pages/api/send/**'
+      - 'apps/readest-app/src/app/api/tts/readest/**'
+      - 'apps/readest-app/workers/send-email/**'
+      - 'apps/readest-app/src/__tests__/utils/**'
+      - 'apps/readest-app/src/__tests__/services/premium-gates-offline.test.ts'
+      - 'apps/readest-app/src/__tests__/services/send-address-plan-gate.test.ts'
+      - 'apps/readest-app/src/__tests__/components/settings/IntegrationsPanel-premium-rows.test.tsx'
+      - 'apps/readest-app/src/__tests__/components/settings/TTSPanel.test.tsx'
+      - '.github/workflows/ultimate-premium-tests.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ultimate-premium-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  premium-access-regressions:
+    name: Premium access regression tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.1.1
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --prefer-offline
+
+      - name: Run premium access regression tests
+        working-directory: apps/readest-app
+        run: >-
+          pnpm exec vitest run --config vitest.config.mts
+          src/__tests__/utils/customization-access.test.ts
+          src/__tests__/utils/access-tts.test.ts
+          src/__tests__/utils/device-limit-access.test.ts
+          src/__tests__/utils/abs-offline-plan-gate.test.ts
+          src/__tests__/utils/nearby-pairing-plan-gate.test.ts
+          src/__tests__/utils/tts-cache-plan-gate.test.ts
+          src/__tests__/services/premium-gates-offline.test.ts
+          src/__tests__/services/send-address-plan-gate.test.ts
+          src/__tests__/components/settings/IntegrationsPanel-premium-rows.test.tsx
+          src/__tests__/components/settings/TTSPanel.test.tsx
