@@ -1,0 +1,114 @@
+# Google Drive — plano de recuperação segura da biblioteca antiga
+
+> **Branch:** `ultimate-dev`  
+> **Status:** investigação e desenho; nenhum dado do usuário foi acessado ou alterado.  
+> **Objetivo:** recuperar os livros da pasta antiga criada pelo Readest GMod sem apagar, renomear ou sobrescrever a origem.
+
+## 1. Diagnóstico atual
+
+A build atual usa o OAuth Client ID nativo padrão do Readest (`209390247301-ctpmep68ppfa56r1b8tr35e4qi4p60kq.apps.googleusercontent.com`). O patcher público do Readest GMod usa por padrão outro Client ID (`433627266031-77n0mfpr6e88vv80luhiafp9h07kh8lb.apps.googleusercontent.com`), mas permite override. Os dois usam `drive.file`.
+
+Com `drive.file`, a autorização é granular: o app pode criar arquivos e acessar arquivos que o usuário abre/seleciona com o app via Google Picker. Portanto, o fato de a conta Google ser a mesma não significa que o novo OAuth client enxergará automaticamente arquivos que o cliente antigo criou.
+
+## 2. Limite importante do Google Picker
+
+Para desktop/mobile, o fluxo documentado usa:
+- `scope=https://www.googleapis.com/auth/drive.file`
+- `prompt=consent`
+- `trigger_onepick=true`
+- `allow_folder_selection=true` para permitir escolher pastas
+- `allow_multiple=true` para permitir múltiplos itens
+- callback com `picked_file_ids` e código OAuth
+
+**Não assumir que selecionar uma pasta autoriza todos os arquivos descendentes.** O escopo é por arquivo e há relatos técnicos de que escolher uma pasta pode autorizar apenas o objeto pasta. A documentação do Drive expõe `capabilities.canListChildren`, que deve ser consultado e confirmado por uma chamada real de listagem. A permissão herdada da pasta no ACL do Drive e a autorização granular do escopo `drive.file` são conceitos distintos.
+
+Referências:
+- [Google Picker para desktop e mobile](https://developers.google.com/workspace/drive/picker/guides/desktop-mobile-picker)
+- [Escopos da API Google Drive](https://developers.google.com/workspace/drive/api/guides/api-specific-auth)
+- [Listar conteúdo de pastas com acesso limitado](https://developers.google.com/workspace/drive/api/guides/limited-expansive-access)
+
+## 3. Experimento obrigatório antes de qualquer migração
+
+Criar uma pasta descartável com:
+- um arquivo JSON de índice de teste;
+- uma subpasta;
+- dois arquivos de amostra dentro da subpasta.
+
+Executar dois cenários com a conta de teste:
+
+### Cenário A — selecionar apenas a pasta
+
+1. Executar Picker com seleção de pasta habilitada.
+2. Capturar o ID retornado.
+3. Consultar os metadados da pasta, incluindo `capabilities.canListChildren`.
+4. Tentar listar seus filhos via `files.list`.
+5. Tentar ler um arquivo de amostra por ID, se o ID estiver disponível.
+
+Resultado esperado a registrar: se a pasta é acessível, se seus filhos aparecem e se os bytes dos arquivos podem ser lidos.
+
+### Cenário B — selecionar itens individualmente
+
+1. Executar Picker com seleção múltipla.
+2. Selecionar o índice e os arquivos de amostra, além das pastas necessárias para reconstruir a hierarquia.
+3. Capturar todos os `picked_file_ids`.
+4. Consultar metadados e ler cada arquivo selecionado por ID.
+
+Não prosseguir enquanto não houver prova de leitura dos bytes de cada item necessário.
+
+## 4. Desenho da implementação
+
+### Etapa 1 — OAuth Picker isolado
+
+- Reutilizar PKCE, state, deep-link e Custom Tab existentes.
+- Adicionar parâmetros do Picker apenas a uma ação explícita de recuperação; não alterar o login/sync normal.
+- Estender o parser de redirect para extrair `picked_file_ids` sem expor código OAuth, tokens ou IDs em logs.
+- Preservar o fluxo OAuth atual quando o Picker não for solicitado.
+- Adicionar testes unitários para seleção vazia, múltiplos IDs, cancelamento, state inválido e redirect incorreto.
+
+### Etapa 2 — verificação de acesso
+
+- Fazer `files.get` dos IDs selecionados pedindo somente metadados necessários.
+- Para pastas, consultar `capabilities.canListChildren` e testar `files.list`.
+- Para arquivos, testar leitura de metadados e download de bytes.
+- Apresentar um relatório local: itens selecionados, itens legíveis, itens sem permissão e estrutura que pode ser reconstruída.
+- Nunca considerar uma pasta acessível apenas porque seu nome aparece no Picker.
+
+### Etapa 3 — importação sem destruição
+
+- Ler o índice original (`library.json`) se estiver autorizado.
+- Reconstruir a estrutura usando IDs e metadados de pais selecionados.
+- Copiar os arquivos autorizados para a nova área de sync do Readest Ultimate; não mover.
+- Preservar os nomes e os metadados originais.
+- Não fazer merge automático de índices até validar conflitos e duplicatas.
+
+### Etapa 4 — verificação da cópia
+
+Antes de ativar a nova biblioteca:
+- comparar quantidade de livros e arquivos;
+- comparar tamanho e MD5 quando disponível;
+- validar abertura de uma amostra de EPUB/PDF;
+- validar metadados e progresso de leitura;
+- manter a pasta original intacta.
+
+## 5. Critérios de conclusão
+
+A recuperação só estará pronta quando:
+1. o OAuth Picker funcionar no APK Android real;
+2. os IDs selecionados forem capturados com validação de state/redirect;
+3. o app conseguir ler todos os arquivos necessários, não apenas a pasta;
+4. a cópia for validada por contagem, tamanho/hash e amostragem;
+5. a origem antiga permanecer inalterada;
+6. o sync normal do Readest Ultimate continuar funcionando.
+
+## 6. Fora de escopo / proibições
+
+- Não solicitar `drive` ou `drive.readonly` como atalho sem uma decisão explícita de produto e revisão das exigências de verificação do Google.
+- Não apagar, renomear ou mover a pasta antiga.
+- Não executar sync destrutivo na biblioteca real.
+- Não sobrescrever `library.json` antes de validar a cópia.
+- Não desconectar nem limpar credenciais da instalação em uso como tentativa especulativa.
+- Não afirmar que a seleção de pasta libera seus descendentes sem teste real.
+
+## 7. Estado
+
+Nenhuma implementação de Picker foi ativada nesta etapa. A próxima mudança de código deve ser um protótipo isolado, com testes automatizados e sem alterar o fluxo normal de sincronização.
