@@ -51,6 +51,6 @@ jobs:
       - name: Run OAuth and Google Drive unit tests
         working-directory: apps/readest-app
         run: >-
-          pnpm exec vitest run --config vitest.config.mts
+          pnpm test -- --run --config vitest.config.mts
           src/__tests__/services/sync/providers/oauth
           src/__tests__/services/sync/providers/gdrive
