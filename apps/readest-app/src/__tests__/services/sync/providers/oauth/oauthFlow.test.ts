@@ -66,7 +66,7 @@ describe('runOAuthFlow', () => {
 
     await runOAuthFlow('drive.file', deps);
 
-    expect(onRedirect).toHaveBeenCalledWith({ code: 'CODE', pickedFileIds: ['FOLDER', 'BOOK'] });
+    expect(onRedirect).toHaveBeenCalledWith(['FOLDER', 'BOOK']);
   });
 
   test('does not deliver picker ids when the redirect fails the CSRF check', async () => {
