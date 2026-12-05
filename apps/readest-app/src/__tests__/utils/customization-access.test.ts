@@ -36,9 +36,8 @@ describe('isCustomizationAllowed', () => {
     expect(isCustomizationAllowed('pro', false)).toBe(true);
   });
 
-  // `getUserProfilePlan` reports 'purchase' for anyone holding ANY one-time
-  // purchase, which is how a storage add-on presents. Treating that as
-  // entitlement would hand Full Customization to every storage buyer.
+  // Ultimate intentionally does not distinguish subscriptions, storage-only
+  // purchases or the Full Customization claim for client-side feature access.
   it('allows every plan, including storage-only purchases', () => {
     expect(isCustomizationAllowed('purchase', false)).toBe(true);
   });
