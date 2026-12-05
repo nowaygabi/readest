@@ -217,8 +217,8 @@ Os status são indicativos e devem ser atualizados após auditoria do código da
 
 - [ ] [CRÍTICO] Reproduzir o problema da biblioteca preexistente com 23 livros.
 - [x] [CRÍTICO] Identificar identidade OAuth padrão, client IDs publicados e escopo `drive.file`; confirmar o ID efetivamente usado na instalação antiga ainda depende de evidência do dispositivo.
-- [ ] [CRÍTICO] Verificar limitações do escopo `drive.file` e acesso a arquivos criados por outros aplicativos.
-- [ ] [CRÍTICO] Mapear como o Readest encontra a pasta raiz e resolve diretórios.
+- [x] [CRÍTICO] Verificar na documentação do Google as limitações do escopo `drive.file` e acesso por seleção explícita.
+- [x] [CRÍTICO] Mapear estaticamente como o Readest encontra a pasta raiz e resolve diretórios.
 - [x] [CRÍTICO] Implementar um probe inicial Google Picker sem escrita, com token temporário e inspeção de permissões.
 - [ ] [CRÍTICO] Definir e implementar estratégia segura para importar a biblioteca antiga após validar o acesso real.
 - [ ] Evitar criação automática de pastas duplicadas.
