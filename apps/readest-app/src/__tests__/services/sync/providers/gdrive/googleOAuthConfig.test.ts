@@ -38,4 +38,3 @@ describe('buildGoogleDrivePickerOAuthConfig', () => {
     expect(cfg.onRedirect).toBe(onRedirect);
   });
 });
-});
