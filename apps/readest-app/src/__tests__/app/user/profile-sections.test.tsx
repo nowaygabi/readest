@@ -54,7 +54,9 @@ vi.mock('@/app/user/components/Header', () => ({
 }));
 vi.mock('@/app/user/components/UserInfo', () => ({ default: () => null }));
 vi.mock('@/app/user/components/UsageStats', () => ({ default: () => <div>usage stats</div> }));
-vi.mock('@/app/user/components/PlansComparison', () => ({ default: () => null }));
+vi.mock('@/app/user/components/PlansComparison', () => ({
+  default: () => <div>plans comparison</div>,
+}));
 vi.mock('@/app/user/components/AccountActions', () => ({
   default: ({ onManageSync }: { onManageSync: () => void }) => (
     <button type='button' onClick={onManageSync}>
@@ -107,6 +109,13 @@ it('goes back to the account page from Manage Sync opened there', () => {
   expect(screen.queryByText('sync categories section')).toBeNull();
   expect(screen.getByText('usage stats')).toBeTruthy();
   expect(navigateBackFromProfile).not.toHaveBeenCalled();
+});
+
+it('hides subscription plan offers from the account page', () => {
+  mocks.params = new URLSearchParams({ redirect: '/library' });
+  render(<ProfilePage />);
+
+  expect(screen.queryByText('plans comparison')).toBeNull();
 });
 
 it('opens the account page for section=shared-links', () => {
