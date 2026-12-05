@@ -62,7 +62,7 @@ describe('runAndroidOAuth', () => {
     const fetchFn = vi.fn(async () => tokenJson()) as unknown as FetchFn;
     await runAndroidOAuth({ ...CONFIG, onRedirect }, fetchFn);
 
-    expect(onRedirect).toHaveBeenCalledWith({ code: 'CODE', pickedFileIds: ['FOLDER', 'BOOK'] });
+    expect(onRedirect).toHaveBeenCalledWith(['FOLDER', 'BOOK']);
   });
 
   test('propagates a CSRF state mismatch from the redirect', async () => {
