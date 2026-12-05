@@ -25,7 +25,7 @@ export interface ThirdPartyRowInputs {
   enabled: boolean;
   configured: boolean;
   syncing: boolean;
-  /** Enabled but disallowed by the premium guard (never silently unpaused). */
+  /** Enabled but temporarily disallowed by an access or provider policy. */
   paused: boolean;
   /** Last terminal sync error, from fileSyncStore. */
   lastError: string | null | undefined;
@@ -55,9 +55,8 @@ export interface CanToggleCloudProviderInputs {
 
 /**
  * Whether a third-party provider's checkbox can be toggled inline. Turning a
- * provider ON requires premium + configured; turning an already-enabled
- * provider OFF is always allowed, even without premium, so a user whose plan
- * lapses is never trapped with a provider they can't disable.
+ * provider ON requires access to be allowed + configured; turning an already-
+ * enabled provider OFF is always allowed so a user is never trapped.
  */
 export const canToggleCloudProvider = (s: CanToggleCloudProviderInputs): boolean =>
   (s.isPremium && s.isConfigured) || s.isEnabled;
@@ -66,28 +65,21 @@ export interface CloudProviderBadgeInputs {
   signedIn: boolean;
   /** Plan still resolving from the JWT (signed-in only). */
   planLoading: boolean;
-  /** Cloud sync is usable right now — a plan, the unlock, or a self-hosted deployment. */
+  /** Cloud sync is usable right now under this build's access policy. */
   isPremium: boolean;
 }
 
 /**
- * Whether a third-party provider row carries the tier chip. Only for users who
- * cannot use the feature: an entitled user already has it, so the badge is
- * noise. Suppressed while a signed-in user's plan is still resolving, which
- * would otherwise flash the chip at a premium user on every open.
- *
- * Signed out on a hosted deployment still carries the chip, and the row stays
- * gated behind {@link canToggleCloudProvider} and the upgrade route — that
- * cohort is not entitled. What #6093 changed is which input removes the chip:
- * entitlement, not sign-in. `!user` used to short-circuit it ON, so a
- * self-hoster who could already open every provider was told it was Premium.
+ * Whether a third-party provider row carries a tier chip. The Ultimate fork
+ * passes access=true for all accounts, so no Premium badge is shown. The helper
+ * remains generic for upstream-compatible builds that may restore a gate.
  */
 export const shouldShowCloudProviderBadge = (s: CloudProviderBadgeInputs): boolean =>
   !s.isPremium && (!s.signedIn || !s.planLoading);
 
 export const getThirdPartyRowStatus = (_: TranslationFunc, s: ThirdPartyRowInputs): string => {
   if (!s.enabled) return s.configured ? _('Configured') : _('Not connected');
-  if (s.paused) return _('Paused — plan required');
+  if (s.paused) return _('Paused — access unavailable');
   // Enabled but the web token is gone — it silently syncs nothing until the user
   // reconnects, so the row must not claim it is active.
   if (s.needsReauth) return _('Reconnect required');
