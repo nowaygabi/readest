@@ -3,12 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TTSClient, TTSMessageEvent } from '@/services/tts/TTSClient';
 import type { FoliateView } from '@/types/view';
 
-// #7827: after an hour offline the SDK's access token has expired and its
-// refresh can't reach the server, so getSession() reports no session. The app
-// still shows the user signed in with its stored token, and the translator
-// popup gates on that token's plan. Context Dictionary, vocabulary AI hints
-// and Custom TTS saw a free user instead. Real access gates; only the SDK,
-// the LLM call and the other TTS engines are fake.
+// The Ultimate fork does not apply client-side premium plan gates. Keep the
+// user-configured Context Dictionary, vocabulary AI hints and Custom TTS
+// available even when the account is free, signed out, or temporarily offline.
+// Only the SDK, LLM call and non-custom TTS engines are fake.
 
 const mocks = vi.hoisted(() => ({ lookupInContext: vi.fn() }));
 
@@ -138,7 +136,7 @@ beforeEach(() => {
   }));
 });
 
-describe('premium gates of user-configured endpoints while the session cannot refresh', () => {
+describe('unlocked user-configured endpoints while the session cannot refresh', () => {
   it('keeps the Context Dictionary for the signed-in premium account', async () => {
     localStorage.setItem('token', storedToken('pro'));
     await lookupBank();
@@ -155,17 +153,18 @@ describe('premium gates of user-configured endpoints while the session cannot re
     expect(await customTTSReady()).toBe(true);
   });
 
-  it('keeps them closed for a free account', async () => {
+  it('keeps them available for a free account', async () => {
     localStorage.setItem('token', storedToken('free'));
-    expect(await lookupBank()).toEqual({ ok: false, reason: 'unsupported' });
-    expect(mocks.lookupInContext).not.toHaveBeenCalled();
-    expect(await canAskAIForHint()).toBe(false);
-    expect(await customTTSReady()).toBe(false);
+    await lookupBank();
+    expect(mocks.lookupInContext).toHaveBeenCalled();
+    expect(await canAskAIForHint()).toBe(true);
+    expect(await customTTSReady()).toBe(true);
   });
 
-  it('keeps them closed once signed out', async () => {
-    expect(await lookupBank()).toEqual({ ok: false, reason: 'unsupported' });
-    expect(await canAskAIForHint()).toBe(false);
-    expect(await customTTSReady()).toBe(false);
+  it('keeps them available once signed out', async () => {
+    await lookupBank();
+    expect(mocks.lookupInContext).toHaveBeenCalled();
+    expect(await canAskAIForHint()).toBe(true);
+    expect(await customTTSReady()).toBe(true);
   });
 });
