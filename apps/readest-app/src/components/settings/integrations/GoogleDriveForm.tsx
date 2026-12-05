@@ -129,7 +129,7 @@ const GoogleDriveForm: React.FC = () => {
     }
   };
 
-  const recoveryButton = (
+  const recoveryButton = isWebAppPlatform() ? null : (
     <button
       type='button'
       onClick={handleInspectOldLibrary}
