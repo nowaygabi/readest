@@ -114,4 +114,45 @@ describe('inspectGoogleDrivePickerSelection', () => {
       inspectGoogleDrivePickerSelection(['BOOK'], 'TOKEN', fetchFn),
     ).rejects.toThrow(/HTTP 403/);
   });
+  test('paginates folder children and requests shared-drive compatibility', async () => {
+    const mockFetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        json({
+          id: 'FOLDER',
+          name: 'Old library',
+          mimeType: FOLDER_MIME,
+          capabilities: { canListChildren: true },
+        }),
+      )
+      .mockResolvedValueOnce(
+        json({
+          files: [{ id: 'BOOK_A', name: 'A.epub', mimeType: 'application/epub+zip' }],
+          nextPageToken: 'NEXT_PAGE',
+        }),
+      )
+      .mockResolvedValueOnce(
+        json({
+          files: [{ id: 'BOOK_B', name: 'B.pdf', mimeType: 'application/pdf' }],
+        }),
+      );
+    const fetchFn = mockFetch as unknown as FetchFn;
+
+    const report = await inspectGoogleDrivePickerSelection(['FOLDER'], 'TOKEN', fetchFn);
+
+    expect(report.items[0]?.visibleChildren).toBe(2);
+    expect(mockFetch).toHaveBeenCalledTimes(3);
+
+    const metadataUrl = new URL(String(mockFetch.mock.calls[0]?.[0]));
+    expect(metadataUrl.searchParams.get('supportsAllDrives')).toBe('true');
+
+    const firstPageUrl = new URL(String(mockFetch.mock.calls[1]?.[0]));
+    expect(firstPageUrl.searchParams.get('supportsAllDrives')).toBe('true');
+    expect(firstPageUrl.searchParams.get('includeItemsFromAllDrives')).toBe('true');
+    expect(firstPageUrl.searchParams.has('pageToken')).toBe(false);
+
+    const secondPageUrl = new URL(String(mockFetch.mock.calls[2]?.[0]));
+    expect(secondPageUrl.searchParams.get('pageToken')).toBe('NEXT_PAGE');
+  });
+
 });
