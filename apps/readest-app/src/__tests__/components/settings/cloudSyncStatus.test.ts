@@ -56,7 +56,7 @@ describe('getThirdPartyRowStatus', () => {
   test('paused outranks syncing, errors, and warnings', () => {
     expect(
       getThirdPartyRowStatus(_, { ...base, paused: true, syncing: true, lastError: 'x' }),
-    ).toBe('Paused — plan required');
+    ).toBe('Paused — access unavailable');
   });
 
   test('syncing while a run is in flight', () => {
@@ -71,7 +71,7 @@ describe('getThirdPartyRowStatus', () => {
     );
     // But a plan-level pause still outranks it.
     expect(getThirdPartyRowStatus(_, { ...base, needsReauth: true, paused: true })).toBe(
-      'Paused — plan required',
+      'Paused — access unavailable',
     );
   });
 
