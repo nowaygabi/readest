@@ -69,7 +69,7 @@ jobs:
       - name: Run premium access regression tests
         working-directory: apps/readest-app
         run: >-
-          pnpm exec vitest run --config vitest.config.mts
+          pnpm test -- --run --config vitest.config.mts
           src/__tests__/utils/customization-access.test.ts
           src/__tests__/utils/access-tts.test.ts
           src/__tests__/utils/device-limit-access.test.ts
