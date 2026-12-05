@@ -108,6 +108,8 @@ export interface GoogleDrivePickerItem {
   canListChildren?: boolean;
   canDownload?: boolean;
   visibleChildren?: number;
+  visibleFolders?: number;
+  visibleDownloadableFiles?: number;
 }
 
 /** Read-only report; it contains no tokens and is never persisted. */
@@ -164,6 +166,8 @@ export const inspectGoogleDrivePickerSelection = async (
     if (item.mimeType === FOLDER_MIME && item.canListChildren) {
       let pageToken: string | undefined;
       let visibleChildren = 0;
+      let visibleFolders = 0;
+      let visibleDownloadableFiles = 0;
       do {
         const listUrl = new URL(FILES_ENDPOINT);
         listUrl.searchParams.set(
@@ -186,13 +190,23 @@ export const inspectGoogleDrivePickerSelection = async (
           );
         }
         const page = (await childrenResponse.json()) as {
-          files?: unknown[];
+          files?: Array<{
+            mimeType?: string;
+            capabilities?: { canDownload?: boolean };
+          }>;
           nextPageToken?: string;
         };
-        visibleChildren += page.files?.length ?? 0;
+        const children = page.files ?? [];
+        visibleChildren += children.length;
+        visibleFolders += children.filter((child) => child.mimeType === FOLDER_MIME).length;
+        visibleDownloadableFiles += children.filter(
+          (child) => child.mimeType !== FOLDER_MIME && child.capabilities?.canDownload === true,
+        ).length;
         pageToken = page.nextPageToken;
       } while (pageToken);
       item.visibleChildren = visibleChildren;
+      item.visibleFolders = visibleFolders;
+      item.visibleDownloadableFiles = visibleDownloadableFiles;
     }
 
     items.push(item);
