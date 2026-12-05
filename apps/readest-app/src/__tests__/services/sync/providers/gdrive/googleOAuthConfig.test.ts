@@ -17,7 +17,7 @@ describe('buildGoogleOAuthConfig', () => {
     expect(cfg.tokenEndpoint).toBe('https://oauth2.googleapis.com/token');
     expect(cfg.authParams).toEqual({ access_type: 'offline', prompt: 'consent' });
   });
-
+});
 
 describe('buildGoogleDrivePickerOAuthConfig', () => {
   test('enables folder and multi-file selection only for the explicit recovery flow', () => {
