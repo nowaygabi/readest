@@ -33,8 +33,8 @@ import CustomTTSServices from './CustomTTSServices';
 import TTSVoicesPage from './TTSVoicesPage';
 import TTSHighlightStyleEditor, { TTSHighlightStyle } from './theme/TTSHighlightStyleEditor';
 
-// Set when the voice library leaves for sign-in or the plans page, to the
-// engine it had on show, so coming back reopens it instead of this panel. It
+// Set when the voice library leaves for sign-in, to the engine it had on
+// show, so coming back reopens it instead of this panel. It
 // lives for this app run only, like SettingsDialog's savedScroll: a full page
 // load closes Settings anyway.
 let returnToVoices: string | null = null;
