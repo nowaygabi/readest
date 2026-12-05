@@ -39,7 +39,7 @@ export interface OAuthClientConfig {
   /** Extra provider-specific query params for the auth request (e.g. Google's `access_type`/`prompt`). */
   authParams?: Record<string, string>;
   /** Optional callback for validated provider redirect metadata (e.g. Picker IDs). */
-  onRedirect?: (result: RedirectResult) => void;
+  onRedirect?: (pickedFileIds: string[]) => void;
 }
 
 /**
@@ -107,7 +107,7 @@ export const runOAuthFlow = async (scope: string, deps: OAuthFlowDeps): Promise<
   // Verifies the redirect target + state (CSRF) and extracts the code, throwing
   // with a specific reason on error/mismatch/missing-code.
   const redirect = parseRedirect(redirectUrl, state, deps.redirectUri);
-  deps.onRedirect?.(redirect);
+  deps.onRedirect?.(redirect.pickedFileIds);
 
   // PKCE binds this code to us via the verifier whose challenge we sent above;
   // redirectUri must match the one in the auth request exactly, so reuse it.
