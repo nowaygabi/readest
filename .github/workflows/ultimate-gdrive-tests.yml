@@ -8,6 +8,7 @@ on:
       - 'apps/readest-app/src/services/sync/providers/gdrive/**'
       - 'apps/readest-app/src/__tests__/services/sync/providers/oauth/**'
       - 'apps/readest-app/src/__tests__/services/sync/providers/gdrive/**'
+      - 'apps/readest-app/src/__tests__/components/settings/GoogleDriveFormDisconnect.test.tsx'
       - '.github/workflows/ultimate-gdrive-tests.yml'
   pull_request:
     branches: [main]
@@ -54,3 +55,4 @@ jobs:
           pnpm test -- --run --config vitest.config.mts
           src/__tests__/services/sync/providers/oauth
           src/__tests__/services/sync/providers/gdrive
+          src/__tests__/components/settings/GoogleDriveFormDisconnect.test.tsx
