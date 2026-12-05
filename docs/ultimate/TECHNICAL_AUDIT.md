@@ -141,6 +141,21 @@ Arquivo de referência:
 
 **Oportunidade:** validar restauração, integridade, portabilidade e experiência de recuperação antes de propor outro sistema de backup.
 
+## 3.8 Acesso Premium no fork — alterado, com limites de backend
+
+O fork altera os gates de produto no cliente para disponibilizar os recursos Premium sem depender do plano:
+- O gate central `isCustomizationAllowed` permite todos os planos e estados de compra.
+- Os gates de cloud sync, cache offline de TTS, downloads offline do Audiobookshelf, Anki e pareamento Nearby ficam desligados.
+- O limite de dispositivos no cliente passa a ser ilimitado.
+- Tradutores e serviços TTS configurados pelo próprio usuário ficam disponíveis sem paywall.
+- O catálogo e os tiers de voz do Readest Voice deixam de ser bloqueados por plano no cliente.
+- A comparação de planos/ofertas continua oculta na página de conta.
+- Email-in foi liberado nos endpoints do app e o Worker do fork não consulta mais o plano para rejeitar mensagens.
+
+**Limite importante:** desbloquear um gate de interface ou de entitlement não cria recursos de backend. Permanecem as cotas de armazenamento, tradução e síntese hospedada (Readest Voice); no estado atual, a cota diária de Readest Voice para os planos Free e Lifetime é zero, salvo override de configuração no deployment. OAuth, autenticação, permissões dos provedores, allowlist de remetentes, limites de inbox e disponibilidade dos serviços continuam valendo. Se a build usar serviços hospedados pelo upstream, o código do fork não altera as regras nem os limites desse serviço remoto.
+
+Os testes unitários que codificavam os gates antigos foram atualizados para a nova regra. Ainda precisam ser executados no CI; a alteração dos testes não é evidência de aprovação.
+
 ## 4. Testes e validação existentes
 
 A documentação descreve diferentes níveis de teste:
