@@ -8,7 +8,20 @@ const ONEDRIVE_REDIRECT_URI = 'readest-onedrive://auth';
 describe('parseRedirect', () => {
   test('returns the code when target, state and code are all valid', () => {
     const url = `${REDIRECT_URI}?code=AUTH_CODE&state=STATE`;
-    expect(parseRedirect(url, 'STATE', REDIRECT_URI)).toEqual({ code: 'AUTH_CODE' });
+    expect(parseRedirect(url, 'STATE', REDIRECT_URI)).toEqual({ code: 'AUTH_CODE', pickedFileIds: [] });
+  });
+
+  test('returns multiple explicitly picked file ids from the validated redirect', () => {
+    const url = `${REDIRECT_URI}?code=AUTH_CODE&state=STATE&picked_file_ids=FOLDER_ID%2CFILE_A%2CFILE_B`;
+    expect(parseRedirect(url, 'STATE', REDIRECT_URI)).toEqual({
+      code: 'AUTH_CODE',
+      pickedFileIds: ['FOLDER_ID', 'FILE_A', 'FILE_B'],
+    });
+  });
+
+  test('ignores empty picker ids and trims the returned values', () => {
+    const url = `${REDIRECT_URI}?code=AUTH_CODE&state=STATE&picked_file_ids=%20FILE_A%20%2C%2CFILE_B%20`;
+    expect(parseRedirect(url, 'STATE', REDIRECT_URI).pickedFileIds).toEqual(['FILE_A', 'FILE_B']);
   });
 
   test('rejects a URL aimed at a different scheme/path (target guard)', () => {
