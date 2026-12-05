@@ -28,8 +28,8 @@ interface TTSVoicesPageProps {
   // The engine to show at first ('' for all of them): the one on show before a
   // sign-in round trip.
   initialSection: string;
-  // Runs just before the page leaves for sign-in or the plans page (a locked
-  // voice, or a Readest Voice preview signed out), with the engine on show.
+  // Runs just before the page leaves for sign-in (a Readest Voice preview
+  // requires an authenticated account), with the engine on show.
   onLeave: (section: string) => void;
 }
 
