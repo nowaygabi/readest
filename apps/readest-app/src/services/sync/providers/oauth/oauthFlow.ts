@@ -16,7 +16,6 @@
 import { buildAuthUrl } from './pkce';
 import { parseRedirect } from './parseRedirect';
 import type { TokenSet } from './tokenEndpoint';
-import type { RedirectResult } from './parseRedirect';
 
 /**
  * The OAuth client identity + endpoints a platform wrapper needs to run a flow.
