@@ -67,6 +67,7 @@ export const runAndroidOAuth = (config: OAuthClientConfig, fetchFn: FetchFn): Pr
     redirectUri,
     authEndpoint: config.authEndpoint,
     authParams: config.authParams,
+    onRedirect: config.onRedirect,
     exchange: ({ code, verifier, redirectUri: uri }) =>
       exchangeCode(
         {
