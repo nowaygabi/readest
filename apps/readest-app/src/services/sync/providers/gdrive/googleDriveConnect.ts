@@ -8,6 +8,8 @@ import { fetch as tauriFetch } from '@tauri-apps/plugin-http';
 import { type as osType } from '@tauri-apps/plugin-os';
 import { isTauriAppPlatform, isWebAppPlatform } from '@/services/environment';
 import { getGoogleClientId, getGoogleWebClientId } from './buildGoogleDriveProvider';
+import { buildGoogleDrivePickerOAuthConfig } from './googleOAuthConfig';
+import { FILES_ENDPOINT, FOLDER_MIME, escapeDriveLiteral } from './driveRest';
 import { createDriveTokenPersistence } from './driveTokenStore';
 import { runDesktopDeepLinkOAuth } from '@/services/sync/providers/oauth/oauthDesktop';
 import { runAndroidOAuth } from '@/services/sync/providers/oauth/oauthAndroid';
@@ -96,3 +98,127 @@ export const runGoogleDriveDisconnect = async (): Promise<void> => {
   const persistence = await createDriveTokenPersistence();
   if (persistence) await disconnectGoogleDrive(persistence);
 };
+
+
+/** Minimal metadata returned by the read-only Google Picker access probe. */
+export interface GoogleDrivePickerItem {
+  id: string;
+  name: string;
+  mimeType: string;
+  canListChildren?: boolean;
+  canDownload?: boolean;
+  visibleChildren?: number;
+}
+
+/** Read-only report; it contains no tokens and is never persisted. */
+export interface GoogleDrivePickerInspectionReport {
+  selectedCount: number;
+  items: GoogleDrivePickerItem[];
+}
+
+/**
+ * Inspect only the Drive item IDs explicitly returned by Google Picker.
+ * Folder selection is NOT assumed to authorize descendants: the probe checks
+ * canListChildren and counts only the children the current token can actually
+ * list. It never writes, moves, deletes, or persists anything.
+ */
+export const inspectGoogleDrivePickerSelection = async (
+  pickedFileIds: string[],
+  accessToken: string,
+  fetchFn: FetchFn,
+): Promise<GoogleDrivePickerInspectionReport> => {
+  const ids = [...new Set(pickedFileIds.map((id) => id.trim()).filter(Boolean))];
+  if (ids.length === 0) {
+    throw new Error('Google Picker returned no selected Drive items');
+  }
+
+  const headers = { Authorization: `Bearer ${accessToken}` };
+  const items: GoogleDrivePickerItem[] = [];
+
+  for (const id of ids) {
+    const metadataUrl = new URL(`${FILES_ENDPOINT}/${encodeURIComponent(id)}`);
+    metadataUrl.searchParams.set(
+      'fields',
+      'id,name,mimeType,capabilities(canListChildren,canDownload)',
+    );
+    const metadataResponse = await fetchFn(metadataUrl.toString(), { method: 'GET', headers });
+    if (!metadataResponse.ok) {
+      throw new Error(`Google Drive could not inspect a selected item (HTTP ${metadataResponse.status})`);
+    }
+
+    const metadata = (await metadataResponse.json()) as {
+      id: string;
+      name?: string;
+      mimeType?: string;
+      capabilities?: { canListChildren?: boolean; canDownload?: boolean };
+    };
+    const item: GoogleDrivePickerItem = {
+      id: metadata.id,
+      name: metadata.name ?? '(unnamed item)',
+      mimeType: metadata.mimeType ?? 'application/octet-stream',
+      canListChildren: metadata.capabilities?.canListChildren,
+      canDownload: metadata.capabilities?.canDownload,
+    };
+
+    if (item.mimeType === FOLDER_MIME && item.canListChildren) {
+      let pageToken: string | undefined;
+      let visibleChildren = 0;
+      do {
+        const listUrl = new URL(FILES_ENDPOINT);
+        listUrl.searchParams.set(
+          'q',
+          `'${escapeDriveLiteral(id)}' in parents and trashed = false`,
+        );
+        listUrl.searchParams.set(
+          'fields',
+          'nextPageToken,files(id,name,mimeType,capabilities(canDownload))',
+        );
+        listUrl.searchParams.set('pageSize', '1000');
+        listUrl.searchParams.set('supportsAllDrives', 'true');
+        listUrl.searchParams.set('includeItemsFromAllDrives', 'true');
+        if (pageToken) listUrl.searchParams.set('pageToken', pageToken);
+
+        const childrenResponse = await fetchFn(listUrl.toString(), { method: 'GET', headers });
+        if (!childrenResponse.ok) {
+          throw new Error(
+            `Google Drive could not list a selected folder's contents (HTTP ${childrenResponse.status})`,
+          );
+        }
+        const page = (await childrenResponse.json()) as {
+          files?: unknown[];
+          nextPageToken?: string;
+        };
+        visibleChildren += page.files?.length ?? 0;
+        pageToken = page.nextPageToken;
+      } while (pageToken);
+      item.visibleChildren = visibleChildren;
+    }
+
+    items.push(item);
+  }
+
+  return { selectedCount: ids.length, items };
+};
+
+/**
+ * Launch the isolated Picker flow and inspect the explicitly selected items.
+ * The newly exchanged token stays in memory for this operation only: it is not
+ * written to the keychain and cannot replace the normal sync connection.
+ */
+export const runGoogleDrivePickerInspection =
+  async (): Promise<GoogleDrivePickerInspectionReport> => {
+    if (isWebAppPlatform()) {
+      throw new Error('Google Drive library recovery is currently available in the native app only');
+    }
+    const clientId = getGoogleClientId();
+    if (!clientId) throw new Error('Google Drive is not configured in this build');
+
+    const fetchFn = resolveFetch();
+    let pickedFileIds: string[] = [];
+    const config = buildGoogleDrivePickerOAuthConfig(clientId, DRIVE_FILE_SCOPE, (ids) => {
+      pickedFileIds = ids;
+    });
+    const tokens = await resolveOAuthRunner()(config, fetchFn);
+
+    return inspectGoogleDrivePickerSelection(pickedFileIds, tokens.accessToken, fetchFn);
+  };
