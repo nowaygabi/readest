@@ -154,7 +154,7 @@ O fork altera os gates de produto no cliente para disponibilizar os recursos Pre
 
 **Limite importante:** desbloquear um gate de interface ou de entitlement não cria recursos de backend. Permanecem as cotas de armazenamento, tradução e síntese hospedada (Readest Voice); no estado atual, a cota diária de Readest Voice para os planos Free e Lifetime é zero, salvo override de configuração no deployment. OAuth, autenticação, permissões dos provedores, allowlist de remetentes, limites de inbox e disponibilidade dos serviços continuam valendo. Se a build usar serviços hospedados pelo upstream, o código do fork não altera as regras nem os limites desse serviço remoto.
 
-Os testes unitários que codificavam os gates antigos foram atualizados para a nova regra. Ainda precisam ser executados no CI; a alteração dos testes não é evidência de aprovação.
+Os testes unitários que codificavam os gates antigos foram atualizados para a nova regra. Há workflows separados para regressões Premium e Google Drive, além do build Android acionado por alterações de código. Ainda precisam ser executados no CI; a alteração dos testes e a existência dos workflows não são evidência de aprovação.
 
 ## 4. Testes e validação existentes
 
@@ -173,7 +173,7 @@ Na árvore analisada há milhares de arquivos de teste sob `src/__tests__`, incl
 - 13 arquivos com foco em Google Drive.
 - 44 arquivos relacionados a anotações/Notebook.
 
-Essas quantidades são arquivos encontrados na árvore, não quantidade de casos de teste executados. Nenhuma suíte foi executada durante esta inspeção.
+Essas quantidades são arquivos encontrados na árvore, não quantidade de casos de teste executados. Nenhuma suíte foi executada durante esta inspeção. Os workflows focados já estão versionados na branch, mas o GitHub Actions não gerou uma execução para os commits criados por esta integração.
 
 **Recomendação:** antes de grandes mudanças, estabelecer um baseline reproduzível no CI e executar testes direcionados por domínio. Para a prioridade Android, os testes em dispositivo real continuam essenciais para gestos, seleção e comportamento do WebView.
 
