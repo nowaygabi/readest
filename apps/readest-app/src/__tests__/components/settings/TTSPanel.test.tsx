@@ -277,8 +277,7 @@ const sessionToken = (claims: object) => `${encode({ alg: 'none' })}.${encode(cl
 const getCustomServicesRow = () =>
   screen.getByText('Custom TTS Services').closest('button') as HTMLButtonElement;
 
-// Custom TTS services are premium: free and signed-out readers see the row
-// with a Premium badge that routes to the upgrade page or sign-in.
+// Custom TTS services use the reader's own endpoint and are unlocked in Ultimate.
 describe('TTSPanel audio cache', () => {
   afterEach(cleanup);
 
@@ -289,7 +288,7 @@ describe('TTSPanel audio cache', () => {
   });
 });
 
-describe('TTSPanel custom TTS services premium gate', () => {
+describe('TTSPanel custom TTS services', () => {
   beforeEach(() => {
     state.token = null;
     state.user = null;
