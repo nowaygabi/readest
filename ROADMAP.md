@@ -63,16 +63,6 @@ Os status são indicativos e devem ser atualizados após auditoria do código da
 - [ ] Avaliar geração de checksums e notas de release.
 
 ### 3.3 CI, testes e manutenção
-### 3.4 Política de acesso Premium do fork
-
-- [x] Remover paywalls de entitlement no cliente para recursos Premium locais e integrações.
-- [x] Ocultar a comparação de planos e ofertas de assinatura na página de conta.
-- [x] Liberar email-in nos endpoints do app e no Worker do fork.
-- [x] Preservar autenticação, permissões dos provedores, allowlists e controles antiabuso.
-- [x] Manter cotas de armazenamento, tradução e serviços hospedados; o fork não deve fingir que desbloquear a interface cria capacidade de backend.
-- [ ] Auditar limites restantes de APIs e dependências de serviços hospedados/upstream.
-- [ ] Validar as regressões Premium em CI.
-
 
 - [ ] Executar lint, typecheck e testes relevantes no CI.
 - [x] Criar testes de regressão para funcionalidades customizadas.
@@ -83,6 +73,17 @@ Os status são indicativos e devem ser atualizados após auditoria do código da
 - [ ] Automatizar changelog e versionamento quando apropriado.
 - [ ] Auditar dependências e vulnerabilidades.
 - [ ] Documentar processo de build sem depender de computador local da usuária.
+
+### 3.4 Política de acesso Premium do fork
+
+- [x] Remover paywalls de entitlement no cliente para recursos Premium locais e integrações.
+- [x] Ocultar a comparação de planos e ofertas de assinatura na página de conta.
+- [x] Liberar email-in nos endpoints do app e no Worker do fork.
+- [x] Preservar autenticação, permissões dos provedores, allowlists e controles antiabuso.
+- [x] Manter cotas de armazenamento, tradução e serviços hospedados; o fork não deve fingir que desbloquear a interface cria capacidade de backend.
+- [ ] Auditar limites restantes de APIs e dependências de serviços hospedados/upstream.
+- [ ] Validar as regressões Premium em CI.
+
 
 ---
 
