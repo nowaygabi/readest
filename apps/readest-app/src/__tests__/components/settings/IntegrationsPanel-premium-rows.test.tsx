@@ -3,10 +3,9 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 /**
- * #7755: opening a Premium cloud-sync row while signed out went to /user,
- * which showed "Loading profile..." for a second before bouncing to /auth.
- * A signed-out reader now goes straight to sign-in; a signed-in free one
- * still gets the plans page.
+ * Ultimate makes third-party cloud-sync providers available to signed-out and
+ * free readers. Opening a row should enter its configuration page, not route
+ * to authentication or the subscription storefront.
  */
 
 const push = vi.fn();
@@ -49,19 +48,19 @@ afterEach(() => {
   auth.user = null;
 });
 
-describe('IntegrationsPanel premium cloud-sync rows', () => {
-  it.each(premiumRows)('opens sign-in directly for %s when signed out', (title) => {
+describe('IntegrationsPanel unlocked cloud-sync rows', () => {
+  it.each(premiumRows)('opens %s configuration when signed out', (title) => {
     render(<IntegrationsPanel />);
     fireEvent.click(screen.getByRole('button', { name: title }));
-    expect(push).toHaveBeenCalledTimes(1);
-    expect(push.mock.calls[0]![0]).toMatch(/^\/auth\?redirect=/);
+    expect(push).not.toHaveBeenCalled();
+    expect(screen.queryByText('Premium')).toBeNull();
   });
 
-  it.each(premiumRows)('opens the plans page for %s on a free plan', (title) => {
+  it.each(premiumRows)('opens %s configuration on a free plan', (title) => {
     auth.user = { id: 'u1' };
     render(<IntegrationsPanel />);
     fireEvent.click(screen.getByRole('button', { name: title }));
-    expect(push).toHaveBeenCalledTimes(1);
-    expect(push.mock.calls[0]![0]).toMatch(/^\/user\?redirect=/);
+    expect(push).not.toHaveBeenCalled();
+    expect(screen.queryByText('Premium')).toBeNull();
   });
 });
