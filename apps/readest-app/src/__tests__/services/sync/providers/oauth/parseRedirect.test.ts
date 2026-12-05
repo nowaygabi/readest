@@ -36,7 +36,7 @@ describe('parseRedirect', () => {
 
   test('accepts a root slash added to an authority-style redirect URI', () => {
     const url = `${ONEDRIVE_REDIRECT_URI}/?code=AUTH_CODE&state=STATE`;
-    expect(parseRedirect(url, 'STATE', ONEDRIVE_REDIRECT_URI)).toEqual({ code: 'AUTH_CODE' });
+    expect(parseRedirect(url, 'STATE', ONEDRIVE_REDIRECT_URI)).toEqual({ code: 'AUTH_CODE', pickedFileIds: [] });
   });
 
   test('rejects a right-scheme but wrong-host redirect', () => {
