@@ -27,8 +27,8 @@ vi.mock('@/utils/cors', () => ({
   runMiddleware: vi.fn(async () => undefined),
 }));
 
-// Supabase admin client — must not be touched on the gate-blocked path;
-// if any test calls into it the gate has leaked.
+// Supabase admin client — verify authenticated free accounts reach the
+// handler's data path now that the plan gate is removed.
 const supabaseTouched = vi.fn();
 
 // Permissive chain proxy: every property access returns a callable that
