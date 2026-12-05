@@ -38,9 +38,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(403).json({ error: 'Not authenticated' });
   }
 
-  // Email-in is a paid feature. The client renders a friendly upgrade
-  // card on receiving this response, so the structured body (code +
-  // requiredPlans) matters — UI keys off it.
+  // Keep the structured plan-required response for compatibility with
+  // deployments that choose to re-enable the gate. Ultimate currently allows
+  // every authenticated account through this check.
   const plan = getUserProfilePlan(token);
   if (!isEmailInPlan(plan, getCustomizationPurchased(token))) {
     return res.status(403).json({
