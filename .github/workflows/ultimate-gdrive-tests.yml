@@ -17,6 +17,7 @@ on:
       - 'apps/readest-app/src/services/sync/providers/gdrive/**'
       - 'apps/readest-app/src/__tests__/services/sync/providers/oauth/**'
       - 'apps/readest-app/src/__tests__/services/sync/providers/gdrive/**'
+      - 'apps/readest-app/src/__tests__/components/settings/GoogleDriveFormDisconnect.test.tsx'
       - '.github/workflows/ultimate-gdrive-tests.yml'
 
 permissions:
