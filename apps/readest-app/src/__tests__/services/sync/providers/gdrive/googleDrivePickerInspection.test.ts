@@ -15,7 +15,7 @@ const json = (body: unknown, status = 200): Response =>
 
 describe('inspectGoogleDrivePickerSelection', () => {
   test('checks folder capabilities and lists only children visible to the selected token', async () => {
-    const fetchFn = vi
+    const mockFetch = vi
       .fn()
       .mockResolvedValueOnce(
         json({
@@ -32,7 +32,8 @@ describe('inspectGoogleDrivePickerSelection', () => {
             { id: 'BOOK_B', name: 'B.pdf', mimeType: 'application/pdf' },
           ],
         }),
-      ) as unknown as FetchFn;
+      );
+    const fetchFn = mockFetch as unknown as FetchFn;
 
     const report = await inspectGoogleDrivePickerSelection(['FOLDER'], 'ACCESS_TOKEN', fetchFn);
 
@@ -47,8 +48,8 @@ describe('inspectGoogleDrivePickerSelection', () => {
         visibleChildren: 2,
       },
     ]);
-    expect(fetchFn).toHaveBeenCalledTimes(2);
-    expect((fetchFn as unknown as ReturnType<typeof vi.fn>).mock.calls[0][1].headers).toEqual({
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    expect(mockFetch.mock.calls[0]?.[1]?.headers).toEqual({
       Authorization: 'Bearer ACCESS_TOKEN',
     });
   });
