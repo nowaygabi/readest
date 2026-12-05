@@ -137,6 +137,7 @@ export const inspectGoogleDrivePickerSelection = async (
 
   for (const id of ids) {
     const metadataUrl = new URL(`${FILES_ENDPOINT}/${encodeURIComponent(id)}`);
+    metadataUrl.searchParams.set('supportsAllDrives', 'true');
     metadataUrl.searchParams.set(
       'fields',
       'id,name,mimeType,capabilities(canListChildren,canDownload)',
