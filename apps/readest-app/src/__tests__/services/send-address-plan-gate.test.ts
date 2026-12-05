@@ -101,42 +101,28 @@ beforeEach(() => {
 });
 
 describe('isEmailInPlan helper', () => {
-  test('allows plus, pro, and lifetime (purchase)', () => {
-    expect(isEmailInPlan('plus', false)).toBe(true);
-    expect(isEmailInPlan('pro', false)).toBe(true);
-    expect(isEmailInPlan('purchase', false)).toBe(false);
-  });
-
-  test('blocks the free tier', () => {
-    expect(isEmailInPlan('free', false)).toBe(false);
+  test.each<UserPlan>(['free', 'plus', 'pro', 'purchase'])('unlocks email-in for %s', (plan) => {
+    expect(isEmailInPlan(plan, false)).toBe(true);
   });
 });
 
 describe('/api/send/address — plan gate', () => {
-  test('returns 403 with code=plan_required for free users on GET (lazy-create blocked)', async () => {
+  test('allows free users on GET (lazy-create)', async () => {
     getUserProfilePlanMock.mockReturnValue('free' satisfies UserPlan);
     const res = makeRes();
     await addressHandler(makeReq('GET'), res as unknown as NextApiResponse);
 
-    expect(res._status).toBe(403);
-    expect(res._body).toMatchObject({
-      code: 'plan_required',
-      plan: 'free',
-      requiredPlans: ['plus', 'pro', 'purchase'],
-    });
-    // Critically: no Supabase access on the gate-blocked path. A free
-    // user must never get a row allocated in `send_addresses`.
-    expect(supabaseTouched).not.toHaveBeenCalled();
+    expect(res._status).not.toBe(403);
+    expect(supabaseTouched).toHaveBeenCalled();
   });
 
-  test('returns 403 for free users on POST (rotation blocked)', async () => {
+  test('allows free users on POST (address rotation)', async () => {
     getUserProfilePlanMock.mockReturnValue('free' satisfies UserPlan);
     const res = makeRes();
     await addressHandler(makeReq('POST', { slug: 'myname' }), res as unknown as NextApiResponse);
 
-    expect(res._status).toBe(403);
-    expect(res._body).toMatchObject({ code: 'plan_required' });
-    expect(supabaseTouched).not.toHaveBeenCalled();
+    expect(res._status).not.toBe(403);
+    expect(supabaseTouched).toHaveBeenCalled();
   });
 
   test.each<UserPlan>(['plus', 'pro'])('lets %s users through the gate', async (plan) => {
@@ -151,17 +137,16 @@ describe('/api/send/address — plan gate', () => {
 });
 
 describe('/api/send/senders — plan gate', () => {
-  test('returns 403 for free users on GET (list blocked)', async () => {
+  test('allows free users on GET (list senders)', async () => {
     getUserProfilePlanMock.mockReturnValue('free' satisfies UserPlan);
     const res = makeRes();
     await sendersHandler(makeReq('GET'), res as unknown as NextApiResponse);
 
-    expect(res._status).toBe(403);
-    expect(res._body).toMatchObject({ code: 'plan_required' });
-    expect(supabaseTouched).not.toHaveBeenCalled();
+    expect(res._status).not.toBe(403);
+    expect(supabaseTouched).toHaveBeenCalled();
   });
 
-  test('returns 403 for free users on POST (add sender blocked)', async () => {
+  test('allows free users on POST (add sender)', async () => {
     getUserProfilePlanMock.mockReturnValue('free' satisfies UserPlan);
     const res = makeRes();
     await sendersHandler(
@@ -169,9 +154,8 @@ describe('/api/send/senders — plan gate', () => {
       res as unknown as NextApiResponse,
     );
 
-    expect(res._status).toBe(403);
-    expect(res._body).toMatchObject({ code: 'plan_required' });
-    expect(supabaseTouched).not.toHaveBeenCalled();
+    expect(res._status).not.toBe(403);
+    expect(supabaseTouched).toHaveBeenCalled();
   });
 
   test.each<UserPlan>(['plus', 'pro'])('lets %s users past the gate', async (plan) => {
@@ -182,16 +166,14 @@ describe('/api/send/senders — plan gate', () => {
     expect(res._status).not.toBe(403);
   });
 
-  // `purchase` means "holds some one-time purchase", which is how a
-  // storage-only buyer presents. Entitlement now rides on the customization
-  // claim, so the plan alone is not enough.
-  test('refuses a storage-only buyer reporting the purchase plan', async () => {
+  // The fork removes the email-in plan gate for all accounts.
+  test('allows a storage-only buyer reporting the purchase plan', async () => {
     getUserProfilePlanMock.mockReturnValue('purchase' satisfies UserPlan);
     getCustomizationPurchasedMock.mockReturnValue(false);
     const res = makeRes();
     await sendersHandler(makeReq('GET'), res as unknown as NextApiResponse);
-    expect(res._status).toBe(403);
-    expect(supabaseTouched).not.toHaveBeenCalled();
+    expect(res._status).not.toBe(403);
+    expect(supabaseTouched).toHaveBeenCalled();
   });
 
   test('lets a grandfathered buyer through on the customization claim', async () => {
