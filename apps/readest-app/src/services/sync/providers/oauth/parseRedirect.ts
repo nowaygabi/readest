@@ -28,6 +28,8 @@ const REDIRECT_PARAM = {
 export interface RedirectResult {
   /** Short-lived authorization code to exchange for tokens at the token endpoint. */
   code: string;
+  /** IDs explicitly selected in the Google Picker; empty for ordinary OAuth flows. */
+  pickedFileIds: string[];
 }
 
 /**
@@ -101,5 +103,14 @@ export const parseRedirect = (
     throw new Error('OAuth redirect is missing the authorization code');
   }
 
-  return { code };
+  // Google Picker's desktop/mobile flow appends a comma-separated list of
+  // explicitly authorized Drive item IDs to the same validated OAuth redirect.
+  // Treat this as untrusted input: normalize it, but never log it or infer access
+  // to descendants from a selected folder ID.
+  const pickedFileIds = (params.get('picked_file_ids') ?? '')
+    .split(',')
+    .map((id) => id.trim())
+    .filter(Boolean);
+
+  return { code, pickedFileIds };
 };
