@@ -64,7 +64,7 @@ export interface OAuthFlowDeps {
   /** Extra provider-specific query params for the auth request. */
   authParams?: Record<string, string>;
   /** Receives parsed metadata only after target and CSRF validation succeeds. */
-  onRedirect?: (result: RedirectResult) => void;
+  onRedirect?: (pickedFileIds: string[]) => void;
   /** Exchange the authorization `code` (+ PKCE verifier) for tokens. */
   exchange: (args: { code: string; verifier: string; redirectUri: string }) => Promise<TokenSet>;
 }
