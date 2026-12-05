@@ -189,3 +189,58 @@ Until every commit (merge commits aside) carries this line, CI is skipped and th
 ## Credits
 
 This documented was inspired by the contributing guidelines for [cloudflare/wrangler2](https://github.com/cloudflare/wrangler2/blob/main/CONTRIBUTING.md).
+
+
+---
+
+## Readest Ultimate — fork development workflow
+
+The `nowaygabi/readest` fork maintains the original Readest identity and follows upstream while developing optional improvements under the Readest Ultimate roadmap.
+
+### Branches
+
+- `main`: stable fork branch. Only tested, reviewed changes intended for stable builds should be promoted here.
+- `ultimate-dev`: integration branch for Ultimate development and validation.
+- `feature/*`: focused feature branches created from `ultimate-dev`.
+- `fix/*`: focused bug-fix branches.
+- `docs/*`: documentation-only branches.
+- `chore/*`: maintenance and build-system branches.
+
+Do not develop experimental features directly on `main`. Do not force-push shared branches unless explicitly coordinated and the expected previous commit is verified.
+
+### Upstream synchronization
+
+1. Fetch and inspect changes from `readest/readest`.
+2. Review upstream changes that touch files modified by this fork.
+3. Integrate upstream into `ultimate-dev` in a dedicated, reviewable change.
+4. Resolve conflicts without removing fork-specific access, build, or Android configuration changes.
+5. Run relevant tests and Android build checks.
+6. Promote validated changes to `main` only after review.
+
+Never assume an upstream update can be merged blindly.
+
+### Feature workflow
+
+1. Open or identify an issue describing the problem and expected behavior.
+2. Create a focused branch from `ultimate-dev`.
+3. Inspect existing upstream functionality before implementing a duplicate.
+4. Keep commits small and scoped.
+5. Add or update tests and documentation.
+6. Open a pull request targeting `ultimate-dev`.
+7. Merge only after acceptance criteria and relevant tests pass.
+
+### Definition of done
+
+A task is complete only when the expected behavior is documented, implementation is reviewed, relevant tests pass, regressions are checked, data and privacy impacts are considered, and documentation is updated where necessary.
+
+### Android release safety
+
+- Keep the original Readest application ID, name, icon, and branding unless a separately approved decision says otherwise.
+- Release signing material must be persistent and stored only in GitHub Actions Secrets or another approved secret manager.
+- Never commit keystores, passwords, OAuth secrets, tokens, or private credentials.
+- Verify APK signature and install/update behavior before publishing a release.
+- Keep Debug and Release artifacts clearly distinguished.
+
+### Data safety
+
+Tests involving cloud synchronization, migration, deletion, or conflict resolution must use disposable test data or verified backups. Do not run destructive experiments against a user's only library copy.
