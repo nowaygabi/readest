@@ -16,6 +16,7 @@
 import { buildAuthUrl } from './pkce';
 import { parseRedirect } from './parseRedirect';
 import type { TokenSet } from './tokenEndpoint';
+import type { RedirectResult } from './parseRedirect';
 
 /**
  * The OAuth client identity + endpoints a platform wrapper needs to run a flow.
@@ -37,6 +38,8 @@ export interface OAuthClientConfig {
   redirectScheme: string;
   /** Extra provider-specific query params for the auth request (e.g. Google's `access_type`/`prompt`). */
   authParams?: Record<string, string>;
+  /** Optional callback for validated provider redirect metadata (e.g. Picker IDs). */
+  onRedirect?: (result: RedirectResult) => void;
 }
 
 /**
@@ -61,6 +64,8 @@ export interface OAuthFlowDeps {
   authEndpoint: string;
   /** Extra provider-specific query params for the auth request. */
   authParams?: Record<string, string>;
+  /** Receives parsed metadata only after target and CSRF validation succeeds. */
+  onRedirect?: (result: RedirectResult) => void;
   /** Exchange the authorization `code` (+ PKCE verifier) for tokens. */
   exchange: (args: { code: string; verifier: string; redirectUri: string }) => Promise<TokenSet>;
 }
@@ -101,9 +106,10 @@ export const runOAuthFlow = async (scope: string, deps: OAuthFlowDeps): Promise<
 
   // Verifies the redirect target + state (CSRF) and extracts the code, throwing
   // with a specific reason on error/mismatch/missing-code.
-  const { code } = parseRedirect(redirectUrl, state, deps.redirectUri);
+  const redirect = parseRedirect(redirectUrl, state, deps.redirectUri);
+  deps.onRedirect?.(redirect);
 
   // PKCE binds this code to us via the verifier whose challenge we sent above;
   // redirectUri must match the one in the auth request exactly, so reuse it.
-  return deps.exchange({ code, verifier, redirectUri: deps.redirectUri });
+  return deps.exchange({ code: redirect.code, verifier, redirectUri: deps.redirectUri });
 };
