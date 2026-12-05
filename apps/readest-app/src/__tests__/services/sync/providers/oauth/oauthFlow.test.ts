@@ -52,6 +52,34 @@ describe('runOAuthFlow', () => {
     expect(tokens).toEqual({ accessToken: 'AT', refreshToken: 'RT', expiresAt: 123 });
   });
 
+  test('delivers picker ids only after redirect target and state validation', async () => {
+    const order: string[] = [];
+    const onRedirect = vi.fn();
+    const deps = makeDeps(
+      {
+        awaitRedirect: async () =>
+          `${REDIRECT_URI}?code=CODE&state=STATE&picked_file_ids=FOLDER%2CBOOK`,
+        onRedirect,
+      },
+      order,
+    );
+
+    await runOAuthFlow('drive.file', deps);
+
+    expect(onRedirect).toHaveBeenCalledWith({ code: 'CODE', pickedFileIds: ['FOLDER', 'BOOK'] });
+  });
+
+  test('does not deliver picker ids when the redirect fails the CSRF check', async () => {
+    const order: string[] = [];
+    const onRedirect = vi.fn();
+    const deps = makeDeps(
+      { awaitRedirect: async () => `${REDIRECT_URI}?code=CODE&state=ATTACKER&picked_file_ids=SECRET`, onRedirect },
+      order,
+    );
+    await expect(runOAuthFlow('drive.file', deps)).rejects.toThrow(/state mismatch/i);
+    expect(onRedirect).not.toHaveBeenCalled();
+  });
+
   test('propagates a CSRF state mismatch from the redirect', async () => {
     const order: string[] = [];
     const deps = makeDeps(
