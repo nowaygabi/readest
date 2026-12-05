@@ -53,10 +53,16 @@ describe('runAndroidOAuth', () => {
 
   test('forwards validated Picker selections from the Android Custom Tab redirect', async () => {
     const onRedirect = vi.fn();
+    vi.mocked(authWithCustomTab).mockImplementationOnce(async ({ authUrl }) => {
+      const state = new URL(authUrl).searchParams.get('state');
+      return {
+        redirectUrl: `com.googleusercontent.apps.cid:/oauthredirect?code=CODE&state=${state}&picked_file_ids=FOLDER%2CBOOK`,
+      };
+    });
     const fetchFn = vi.fn(async () => tokenJson()) as unknown as FetchFn;
     await runAndroidOAuth({ ...CONFIG, onRedirect }, fetchFn);
 
-    expect(onRedirect).toHaveBeenCalledWith({ code: 'CODE', pickedFileIds: [] });
+    expect(onRedirect).toHaveBeenCalledWith({ code: 'CODE', pickedFileIds: ['FOLDER', 'BOOK'] });
   });
 
   test('propagates a CSRF state mismatch from the redirect', async () => {
