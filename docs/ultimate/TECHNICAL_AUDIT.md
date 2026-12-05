@@ -166,22 +166,37 @@ Essas quantidades são arquivos encontrados na árvore, não quantidade de casos
 
 ### P0 — Google Drive e preservação da biblioteca
 
-O código atual documenta explicitamente o uso do escopo OAuth `drive.file`, que limita a visibilidade aos arquivos criados ou disponibilizados ao aplicativo. O provedor trata o Drive como um namespace privado da aplicação, começando em `root`.
+A causa provável ficou muito mais clara após comparar o código do fork com o patcher público usado para gerar o antigo Readest GMod.
 
-Isso é compatível com o sintoma observado de uma pasta antiga criada por outro cliente/aplicativo não aparecer, enquanto uma pasta nova `Readest` é criada. **É uma hipótese técnica forte, não uma causa definitivamente comprovada**: ainda precisamos confirmar qual OAuth client ID foi usado na instalação antiga e na build atual, e testar a visibilidade da pasta com uma cópia descartável.
+**Evidências encontradas:**
+- A build atual do fork usa, por padrão, o OAuth Client ID nativo oficial do Readest, cujo project number é `209390247301`, em `buildGoogleDriveProvider.ts`.
+- O patcher Readest GMod publica como client ID padrão `433627266031-77n0mfpr6e88vv80luhiafp9h07kh8lb.apps.googleusercontent.com`, cujo project number é `433627266031`. O patcher também permite que o usuário substitua esse ID por um próprio; portanto, o ID efetivamente usado na instalação antiga ainda precisa ser confirmado.
+- Ambas as implementações usam `https://www.googleapis.com/auth/drive.file`. A documentação oficial do Google define esse escopo como acesso apenas a arquivos que o usuário abre com o app ou compartilha com ele por meio do Google Picker/seletor de arquivos.
+- O provedor atual procura a pasta `Readest` a partir da raiz do Drive e interpreta a ausência de uma pasta como uma listagem vazia. Em seguida, o fluxo de escrita pode criar uma nova cadeia de pastas. Isso explica tecnicamente o comportamento observado sem exigir que os 23 livros tenham sido apagados.
 
-Arquivos de referência:
+**Conclusão provisória:** se a instalação antiga usou o client ID padrão do GMod, ela e a build atual estão em projetos OAuth distintos. Como o acesso é limitado por arquivo e por aplicativo, a build atual provavelmente não recebeu autorização para os arquivos que o GMod criou. A diferença entre os IDs, combinada ao escopo `drive.file`, é uma explicação forte para a pasta antiga ficar invisível. Não é possível afirmar que o ID antigo foi esse sem confirmar se houve override de credenciais no patcher.
+
+**Caminho técnico preferido:** manter `drive.file` — não pedir acesso amplo a todo o Drive — e implementar uma ação explícita de **Localizar pasta existente** usando o fluxo oficial Google Picker para desktop/mobile. A documentação do Google prevê `trigger_onepick=true`, `allow_folder_selection=true` e o retorno `picked_file_ids` no callback OAuth. Antes de migrar dados, precisamos validar em uma pasta descartável se selecionar a pasta também torna os arquivos descendentes acessíveis ao token novo. Se não tornar, será necessário autorizar os arquivos relevantes individualmente ou desenhar uma migração controlada. Não devemos assumir que selecionar a pasta basta.
+
+Arquivos do fork:
 - `src/services/sync/providers/gdrive/GoogleDriveProvider.ts`
 - `src/services/sync/providers/gdrive/connectGoogleDrive.ts`
 - `src/services/sync/providers/gdrive/buildGoogleDriveProvider.ts`
 - `src/services/sync/providers/gdrive/googleOAuthConfig.ts`
+- `src/services/sync/providers/oauth/oauthFlow.ts`
+- `src/services/sync/providers/oauth/parseRedirect.ts`
+
+Referências externas:
+- [Escopos da API Google Drive](https://developers.google.com/workspace/drive/api/guides/api-specific-auth)
+- [Google Picker para desktop e mobile](https://developers.google.com/workspace/drive/picker/guides/desktop-mobile-picker)
 
 Regras para investigação:
 1. Não excluir nem renomear a pasta antiga.
 2. Não executar sincronização destrutiva sobre a biblioteca real.
-3. Identificar os client IDs e escopos efetivos das duas instalações.
-4. Testar com pasta e livros de cópia.
-5. Definir estratégia de migração/importação somente depois de comprovar acesso e recuperação.
+3. Confirmar se a instalação antiga usou o client ID padrão do GMod ou um ID próprio.
+4. Implementar e testar o fluxo de seleção com uma pasta descartável contendo arquivos de amostra.
+5. Confirmar leitura dos arquivos descendentes antes de oferecer migração.
+6. Na migração real, copiar primeiro e validar contagem, hashes/metadados e amostras; só depois considerar qualquer alteração na pasta antiga.
 
 ### P0 — Assinatura de APK de release
 
@@ -225,10 +240,6 @@ O README é útil para inventário, mas não prova qualidade, disponibilidade em
 
 ## 8. Próxima tarefa técnica
 
-**Investigar o acesso à biblioteca antiga do Google Drive sem alterar dados reais.**
+**Implementar e validar a descoberta segura de uma pasta existente do Google Drive via Google Picker.**
 
-Entrega esperada:
-- Identidade OAuth da build atual e, se possível, da instalação antiga.
-- Escopos efetivos e limites de visibilidade.
-- Teste controlado de listagem de pastas.
-- Plano de migração que preserve os 23 livros e seus metadados.
+A análise estática já identificou uma diferença provável entre os OAuth Client IDs do GMod antigo e da build atual. A próxima etapa é adicionar a seleção explícita de pasta sem ampliar o escopo OAuth e testar a herança de acesso aos arquivos descendentes em uma pasta descartável. A migração dos 23 livros só poderá ser planejada depois desse teste.
