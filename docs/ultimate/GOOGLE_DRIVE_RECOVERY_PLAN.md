@@ -121,6 +121,7 @@ A recuperação só estará pronta quando:
 - Essa ação usa um token temporário em memória, não salva nem substitui as credenciais de sincronização e consulta apenas os IDs explicitamente selecionados.
 - O inspetor consulta metadados, `capabilities.canListChildren` e a quantidade de filhos realmente listados; não faz upload, download, cópia, exclusão ou movimentação.
 - A inspeção agora solicita compatibilidade com Shared Drives e pagina a listagem de filhos até esgotar `nextPageToken`.
+- O relatório também separa filhos visíveis, subpastas e arquivos com capacidade de download, evitando tratar uma pasta apenas visível como uma biblioteca recuperável.
 - A assinatura TypeScript do callback de OAuth foi alinhada ao payload real (`pickedFileIds: string[]`), evitando incompatibilidade de tipos no fluxo Picker.
 - Foram adicionados testes unitários para parsing, normalização de IDs, validação CSRF, callback Android, configuração isolada do Picker e inspeção de permissões.
 - Foi criado um workflow focado de regressão OAuth/Google Drive, com gatilhos de push e pull request; o workflow Android também contempla alterações da branch e pull requests.
