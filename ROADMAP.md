@@ -1,6 +1,6 @@
 # Readest Ultimate — Roadmap mestre
 
-> **Status:** planejamento inicial. Este documento é um backlog de produto, não uma declaração de que os recursos listados já foram implementados.
+> **Status:** roadmap vivo. As caixas marcadas refletem alterações presentes em `ultimate-dev`; itens que dependem de CI, dispositivo ou serviços externos permanecem pendentes.
 >
 > **Repositório:** [nowaygabi/readest](https://github.com/nowaygabi/readest)  
 > **Upstream:** [readest/readest](https://github.com/readest/readest)  
@@ -38,16 +38,16 @@ Os status são indicativos e devem ser atualizados após auditoria do código da
 
 ### 3.1 Git e fluxo de desenvolvimento
 
-- [ ] Manter `main` como linha estável.
-- [ ] Usar `ultimate-dev` como integração contínua das melhorias Ultimate.
+- [x] Manter `main` como linha estável.
+- [x] Usar `ultimate-dev` como branch de integração das melhorias Ultimate.
 - [ ] Criar branches curtas `feature/*`, `fix/*`, `docs/*` e `chore/*`.
 - [ ] Definir convenção de commits.
-- [ ] Registrar decisões arquiteturais relevantes.
-- [ ] Documentar patches exclusivos do fork.
-- [ ] Definir processo de atualização a partir de `readest/readest`.
+- [x] Registrar decisões arquiteturais relevantes.
+- [x] Documentar patches exclusivos do fork.
+- [x] Definir processo de atualização a partir de `readest/readest`.
 - [ ] Revisar conflitos e alterações upstream antes de integrar.
 - [ ] Manter changelog das alterações Ultimate.
-- [ ] Exigir revisão e testes antes de promover alterações para `main`.
+- [x] Exigir revisão e testes antes de promover alterações para `main`.
 
 ### 3.2 Android e distribuição
 
@@ -63,9 +63,21 @@ Os status são indicativos e devem ser atualizados após auditoria do código da
 - [ ] Avaliar geração de checksums e notas de release.
 
 ### 3.3 CI, testes e manutenção
+### 3.4 Política de acesso Premium do fork
+
+- [x] Remover paywalls de entitlement no cliente para recursos Premium locais e integrações.
+- [x] Ocultar a comparação de planos e ofertas de assinatura na página de conta.
+- [x] Liberar email-in nos endpoints do app e no Worker do fork.
+- [x] Preservar autenticação, permissões dos provedores, allowlists e controles antiabuso.
+- [x] Manter cotas de armazenamento, tradução e serviços hospedados; o fork não deve fingir que desbloquear a interface cria capacidade de backend.
+- [ ] Auditar limites restantes de APIs e dependências de serviços hospedados/upstream.
+- [ ] Validar as regressões Premium em CI.
+
 
 - [ ] Executar lint, typecheck e testes relevantes no CI.
-- [ ] Criar testes de regressão para funcionalidades customizadas.
+- [x] Criar testes de regressão para funcionalidades customizadas.
+- [x] Criar workflows focados para regressões Premium e Google Drive.
+- [ ] Executar os workflows e obter resultados verdes antes de promover a branch.
 - [ ] Criar testes de migração e persistência.
 - [ ] Criar matriz de testes para Android ARM64.
 - [ ] Automatizar changelog e versionamento quando apropriado.
@@ -203,10 +215,11 @@ Os status são indicativos e devem ser atualizados após auditoria do código da
 ### 8.1 Google Drive — investigação prioritária
 
 - [ ] [CRÍTICO] Reproduzir o problema da biblioteca preexistente com 23 livros.
-- [ ] [CRÍTICO] Identificar identidade OAuth, client ID, escopos e tokens utilizados.
+- [x] [CRÍTICO] Identificar identidade OAuth padrão, client IDs publicados e escopo `drive.file`; confirmar o ID efetivamente usado na instalação antiga ainda depende de evidência do dispositivo.
 - [ ] [CRÍTICO] Verificar limitações do escopo `drive.file` e acesso a arquivos criados por outros aplicativos.
 - [ ] [CRÍTICO] Mapear como o Readest encontra a pasta raiz e resolve diretórios.
-- [ ] [CRÍTICO] Definir estratégia segura para reconhecer ou importar a biblioteca antiga.
+- [x] [CRÍTICO] Implementar um probe inicial Google Picker sem escrita, com token temporário e inspeção de permissões.
+- [ ] [CRÍTICO] Definir e implementar estratégia segura para importar a biblioteca antiga após validar o acesso real.
 - [ ] Evitar criação automática de pastas duplicadas.
 - [ ] Melhorar diagnóstico e logs de sincronização.
 - [ ] Testar leitura, escrita, renomeação e exclusão em ambiente descartável.
