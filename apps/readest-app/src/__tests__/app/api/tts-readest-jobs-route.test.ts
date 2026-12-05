@@ -108,13 +108,26 @@ describe('POST /jobs', () => {
     );
   });
 
-  it('refuses listen windows and plan-locked voices', async () => {
+  it('refuses listen windows but allows every offered voice tier on Plus', async () => {
     let res = await POST(request('POST', '', { ...download(seg('s0')), lane: 'listen' }));
     expect(res.status).toBe(400);
     m.getSubscriptionPlan.mockReturnValue('plus');
     res = await POST(request('POST', '', download(seg('s0', 'Hi.', 'omnivoice:clara'))));
-    expect(res.status).toBe(403);
-    expect(m.service.submitJob).not.toHaveBeenCalled();
+    expect(res.status).toBe(200);
+    expect(m.service.submitJob).toHaveBeenCalledWith(
+      expect.objectContaining({ engines: ['omnivoice'], quotaLeft: 499_000 }),
+    );
+  });
+
+  it('lets Free reach the service quota check instead of rejecting the plan', async () => {
+    m.getSubscriptionPlan.mockReturnValue('free');
+    m.service.submitJob.mockResolvedValueOnce({ ok: false, error: 'DAILY_QUOTA_EXCEEDED' });
+    const res = await POST(request('POST', '', download(seg('s0'))));
+    expect(res.status).toBe(429);
+    expect(await res.json()).toEqual({ error: 'DAILY_QUOTA_EXCEEDED' });
+    expect(m.service.submitJob).toHaveBeenCalledWith(
+      expect.objectContaining({ quotaLeft: -1_000 }),
+    );
   });
 
   it('passes on BUSY with a retry hint and a spent quota', async () => {

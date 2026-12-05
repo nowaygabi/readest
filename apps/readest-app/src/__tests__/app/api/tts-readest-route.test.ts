@@ -77,19 +77,20 @@ describe('GET /api/tts/readest', () => {
     expect(await (await GET(req('GET'))).json()).toEqual({ error: 'CATALOG_UNAVAILABLE' });
   });
 
-  it.each(['free', 'purchase'])('403s PLAN_REQUIRED for %s', async (plan) => {
+  it.each(['free', 'purchase'])('lists the catalog for %s without a plan gate', async (plan) => {
     m.getSubscriptionPlan.mockReturnValue(plan);
-    expect(await (await GET(req('GET'))).json()).toEqual({ error: 'PLAN_REQUIRED' });
-  });
-
-  it('lists Kokoro for Plus, Kokoro and OmniVoice for Pro', async () => {
-    m.getSubscriptionPlan.mockReturnValue('plus');
-    expect(await (await GET(req('GET'))).json()).toEqual({
+    const res = await GET(req('GET'));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
       voices: [
         { id: 'kokoro:af_heart', name: 'Heart', lang: 'en-US', tier: 'plus', gender: 'female' },
+        { id: 'omnivoice:clara', name: 'Clara', lang: 'en-US', tier: 'pro' },
       ],
     });
-    m.getSubscriptionPlan.mockReturnValue('pro');
+  });
+
+  it.each(['free', 'purchase', 'plus', 'pro'])('offers all supported voice tiers to %s', async (plan) => {
+    m.getSubscriptionPlan.mockReturnValue(plan);
     expect(await (await GET(req('GET'))).json()).toEqual({
       voices: [
         { id: 'kokoro:af_heart', name: 'Heart', lang: 'en-US', tier: 'plus', gender: 'female' },
@@ -147,10 +148,12 @@ describe('POST /api/tts/readest', () => {
     expect(await res.json()).toEqual({ ok: true });
   });
 
-  it('is gated like GET', async () => {
-    m.getSubscriptionPlan.mockReturnValue('free');
-    expect((await POST(req('POST', { warmup: true }))).status).toBe(403);
-    expect(m.service.warmup).not.toHaveBeenCalled();
+  it.each(['free', 'purchase'])('allows %s accounts to warm up the voice service', async (plan) => {
+    m.getSubscriptionPlan.mockReturnValue(plan);
+    const res = await POST(req('POST', { warmup: true }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+    expect(m.service.warmup).toHaveBeenCalled();
   });
 
   it('400s on anything but a warmup', async () => {

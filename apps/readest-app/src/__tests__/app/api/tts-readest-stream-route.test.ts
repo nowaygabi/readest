@@ -130,21 +130,24 @@ describe('gating', () => {
     expect(await res.json()).toEqual({ error: 'NOT_CONFIGURED' });
   });
 
-  it.each(['free', 'purchase'])('403s PLAN_REQUIRED for %s', async (plan) => {
+  it.each(['free', 'purchase'])('does not plan-gate %s, but still enforces its daily quota', async (plan) => {
     m.getSubscriptionPlan.mockReturnValue(plan);
     const res = await POST(post(listen(seg('s0'))));
-    expect(res.status).toBe(403);
-    expect(await res.json()).toEqual({ error: 'PLAN_REQUIRED' });
+    expect(res.status).toBe(429);
+    expect(await res.json()).toEqual({ error: 'DAILY_QUOTA_EXCEEDED' });
+    expect(m.service.admitWindow).toHaveBeenCalled();
+    expect(m.service.streamWindow).not.toHaveBeenCalled();
   });
 
-  it('rejects a Pro voice for Plus and an unknown voice', async () => {
-    let res = await POST(post(listen(seg('s0', 'Hi.', 'omnivoice:clara'))));
-    expect(res.status).toBe(403);
-    expect(await res.json()).toEqual({ error: 'VOICE_TIER_REQUIRED' });
-    res = await POST(post(listen(seg('s0', 'Hi.', 'kokoro:nope'))));
+  it('allows a Pro voice for Plus while still rejecting an unknown voice', async () => {
+    const allowed = await POST(post(listen(seg('s0', 'Hi.', 'omnivoice:clara'))));
+    expect(allowed.status).toBe(200);
+    await lines(allowed);
+    const res = await POST(post(listen(seg('s0', 'Hi.', 'kokoro:nope'))));
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ error: 'UNKNOWN_VOICE' });
-    expect(m.service.admitWindow).not.toHaveBeenCalled();
+    expect(m.service.admitWindow).toHaveBeenCalledTimes(1);
+    expect(m.service.streamWindow).toHaveBeenCalledTimes(1);
   });
 
   it('rejects Qwen3 voices for Pro too', async () => {
