@@ -91,13 +91,13 @@ const GoogleDriveForm: React.FC = () => {
       );
       const downloadableFiles = files.filter((item) => item.canDownload === true).length;
       const folderDetails = folders.map((folder) => {
-        if (folder.canListChildren === false) {
-          return `${folder.name}: folder visible, contents not listable`;
+        if (folder.canListChildren !== true) {
+          return `${folder.name}: folder visible, listing permission not confirmed`;
         }
         if (folder.visibleChildren === 0) {
           return `${folder.name}: no child items visible to this app`;
         }
-        return `${folder.name}: ${folder.visibleChildren} child item(s) visible`;
+        return `${folder.name}: ${folder.visibleChildren} child item(s) visible (${folder.visibleDownloadableFiles ?? 0} downloadable file(s), ${folder.visibleFolders ?? 0} subfolder(s))`;
       });
       const details = [
         `Picker selected ${report.selectedCount} item(s): ${folders.length} folder(s) and ${files.length} file(s).`,
