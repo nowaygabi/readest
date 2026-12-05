@@ -17,6 +17,7 @@ on:
       - 'apps/readest-app/src/__tests__/services/send-address-plan-gate.test.ts'
       - 'apps/readest-app/src/__tests__/components/settings/IntegrationsPanel-premium-rows.test.tsx'
       - 'apps/readest-app/src/__tests__/components/settings/TTSPanel.test.tsx'
+      - 'apps/readest-app/src/__tests__/app/user/profile-sections.test.tsx'
       - '.github/workflows/ultimate-premium-tests.yml'
   pull_request:
     branches: [main]
@@ -80,3 +81,4 @@ jobs:
           src/__tests__/services/send-address-plan-gate.test.ts
           src/__tests__/components/settings/IntegrationsPanel-premium-rows.test.tsx
           src/__tests__/components/settings/TTSPanel.test.tsx
+          src/__tests__/app/user/profile-sections.test.tsx
