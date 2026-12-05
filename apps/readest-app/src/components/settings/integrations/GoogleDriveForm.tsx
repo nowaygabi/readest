@@ -103,7 +103,7 @@ const GoogleDriveForm: React.FC = () => {
         `Picker selected ${report.selectedCount} item(s): ${folders.length} folder(s) and ${files.length} file(s).`,
         `${downloadableFiles} selected file(s) report download capability.`,
         ...folderDetails,
-        'This was a read-only check. Nothing was copied, moved, deleted, or changed.',
+        'This inspection only reads metadata. Google grants this app access to the items you selected; no file contents were copied, moved, renamed, or deleted.',
       ];
       if (folders.some((folder) => folder.canListChildren === false || folder.visibleChildren === 0)) {
         details.push(
@@ -279,7 +279,7 @@ const GoogleDriveForm: React.FC = () => {
       <Tips>
         <li>{_('Sign-in opens in your browser.')}</li>
         <li>{_('Readest accesses files it creates or that you explicitly select for it.')}</li>
-        <li>{_('Finding an old library performs a read-only access check and does not change your files.')}</li>
+        <li>{_('Finding an old library grants access only to selected items and checks their metadata without changing file contents.')}</li>
       </Tips>
     </div>
   );
