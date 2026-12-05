@@ -43,6 +43,7 @@ vi.mock('@/services/sync/providers/gdrive/googleDriveConnect', () => ({
   runGoogleDrivePickerInspection: vi.fn(),
 }));
 
+import { runGoogleDrivePickerInspection } from '@/services/sync/providers/gdrive/googleDriveConnect';
 import GoogleDriveForm from '@/components/settings/integrations/GoogleDriveForm';
 
 const bothEnabled = {
@@ -69,6 +70,31 @@ afterEach(() => {
 });
 
 describe('GoogleDriveForm disconnect (#5062 regression)', () => {
+  test('reports visible old-library contents without changing sync settings', async () => {
+    vi.mocked(runGoogleDrivePickerInspection).mockResolvedValue({
+      selectedCount: 1,
+      items: [
+        {
+          id: 'OLD_FOLDER',
+          name: 'Readest Mod',
+          mimeType: 'application/vnd.google-apps.folder',
+          canListChildren: true,
+          visibleChildren: 23,
+          visibleFolders: 0,
+          visibleDownloadableFiles: 23,
+        },
+      ],
+    });
+
+    render(<GoogleDriveForm />);
+    fireEvent.click(screen.getByRole('button', { name: 'Find old library' }));
+
+    expect(await screen.findByText(/23 child item\(s\) visible/)).toBeTruthy();
+    expect(runGoogleDrivePickerInspection).toHaveBeenCalledTimes(1);
+    expect(useSettingsStore.getState().settings.googleDrive.enabled).toBe(true);
+    expect(useSettingsStore.getState().settings.webdav.enabled).toBe(true);
+  });
+
   test('disconnecting Google Drive leaves WebDAV enabled', async () => {
     render(<GoogleDriveForm />);
 
