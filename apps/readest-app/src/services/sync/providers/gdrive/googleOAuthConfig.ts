@@ -44,7 +44,7 @@ export const buildGoogleOAuthConfig = (clientId: string, scope: string): OAuthCl
 export const buildGoogleDrivePickerOAuthConfig = (
   clientId: string,
   scope: string,
-  onRedirect: (result: RedirectResult) => void,
+  onRedirect: (pickedFileIds: string[]) => void,
 ): OAuthClientConfig => {
   const config = buildGoogleOAuthConfig(clientId, scope);
   return {
