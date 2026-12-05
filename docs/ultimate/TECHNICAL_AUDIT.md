@@ -176,7 +176,9 @@ A causa provável ficou muito mais clara após comparar o código do fork com o 
 
 **Conclusão provisória:** se a instalação antiga usou o client ID padrão do GMod, ela e a build atual estão em projetos OAuth distintos. Como o acesso é limitado por arquivo e por aplicativo, a build atual provavelmente não recebeu autorização para os arquivos que o GMod criou. A diferença entre os IDs, combinada ao escopo `drive.file`, é uma explicação forte para a pasta antiga ficar invisível. Não é possível afirmar que o ID antigo foi esse sem confirmar se houve override de credenciais no patcher.
 
-**Caminho técnico preferido:** manter `drive.file` — não pedir acesso amplo a todo o Drive — e implementar uma ação explícita de **Localizar pasta existente** usando o fluxo oficial Google Picker para desktop/mobile. A documentação do Google prevê `trigger_onepick=true`, `allow_folder_selection=true` e o retorno `picked_file_ids` no callback OAuth. Antes de migrar dados, precisamos validar em uma pasta descartável se selecionar a pasta também torna os arquivos descendentes acessíveis ao token novo. Se não tornar, será necessário autorizar os arquivos relevantes individualmente ou desenhar uma migração controlada. Não devemos assumir que selecionar a pasta basta.
+**Caminho técnico preferido:** manter `drive.file` — não pedir acesso amplo a todo o Drive — e avaliar uma ação explícita de **Localizar biblioteca existente** usando o fluxo oficial Google Picker para desktop/mobile. A documentação do Google prevê `trigger_onepick=true`, `allow_folder_selection=true` e o retorno `picked_file_ids` no callback OAuth.
+
+**Ressalva de autorização:** selecionar uma pasta não deve ser tratado como autorização automática de todos os descendentes. O escopo `drive.file` é descrito pelo Google como autorização por arquivo selecionado/criado. Relatos técnicos indicam que a seleção de uma pasta pode expor apenas a pasta, não seus documentos internos. A implementação precisa consultar `capabilities.canListChildren` e testar a listagem real em uma pasta descartável. Se os filhos não estiverem acessíveis, o fluxo terá de permitir selecionar os arquivos necessários individualmente (incluindo `library.json` e os arquivos dos livros) e construir uma importação baseada nos IDs explicitamente autorizados.
 
 Arquivos do fork:
 - `src/services/sync/providers/gdrive/GoogleDriveProvider.ts`
@@ -240,6 +242,6 @@ O README é útil para inventário, mas não prova qualidade, disponibilidade em
 
 ## 8. Próxima tarefa técnica
 
-**Implementar e validar a descoberta segura de uma pasta existente do Google Drive via Google Picker.**
+**Prototipar a autorização granular e a recuperação segura da biblioteca antiga do Google Drive.**
 
-A análise estática já identificou uma diferença provável entre os OAuth Client IDs do GMod antigo e da build atual. A próxima etapa é adicionar a seleção explícita de pasta sem ampliar o escopo OAuth e testar a herança de acesso aos arquivos descendentes em uma pasta descartável. A migração dos 23 livros só poderá ser planejada depois desse teste.
+O primeiro experimento deve selecionar uma pasta descartável, inspecionar `picked_file_ids`, consultar `capabilities.canListChildren` e tentar listar/ler arquivos. Não assumir autorização herdada. Se necessário, repetir com seleção múltipla dos arquivos individuais. Só depois implementar a migração dos 23 livros.
