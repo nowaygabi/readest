@@ -3,14 +3,14 @@ name: Ultimate Google Drive regression tests
 on:
   push:
     branches: [ultimate-dev]
-  pull_request:
-    branches: [main]
     paths:
       - 'apps/readest-app/src/services/sync/providers/oauth/**'
       - 'apps/readest-app/src/services/sync/providers/gdrive/**'
       - 'apps/readest-app/src/__tests__/services/sync/providers/oauth/**'
       - 'apps/readest-app/src/__tests__/services/sync/providers/gdrive/**'
       - '.github/workflows/ultimate-gdrive-tests.yml'
+  pull_request:
+    branches: [main]
     paths:
       - 'apps/readest-app/src/services/sync/providers/oauth/**'
       - 'apps/readest-app/src/services/sync/providers/gdrive/**'
