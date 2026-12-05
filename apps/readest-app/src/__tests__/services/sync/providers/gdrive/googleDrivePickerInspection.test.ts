@@ -46,6 +46,8 @@ describe('inspectGoogleDrivePickerSelection', () => {
         canListChildren: true,
         canDownload: undefined,
         visibleChildren: 2,
+        visibleFolders: 0,
+        visibleDownloadableFiles: 0,
       },
     ]);
     expect(mockFetch).toHaveBeenCalledTimes(2);
@@ -141,6 +143,8 @@ describe('inspectGoogleDrivePickerSelection', () => {
     const report = await inspectGoogleDrivePickerSelection(['FOLDER'], 'TOKEN', fetchFn);
 
     expect(report.items[0]?.visibleChildren).toBe(2);
+    expect(report.items[0]?.visibleFolders).toBe(0);
+    expect(report.items[0]?.visibleDownloadableFiles).toBe(0);
     expect(mockFetch).toHaveBeenCalledTimes(3);
 
     const metadataUrl = new URL(String(mockFetch.mock.calls[0]?.[0]));
