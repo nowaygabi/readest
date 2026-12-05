@@ -18,6 +18,8 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - 'apps/readest-app/src/**'
+      - 'apps/readest-app/workers/send-email/**'
       - 'apps/readest-app/src/utils/access.ts'
       - 'apps/readest-app/src/app/user/page.tsx'
       - 'apps/readest-app/src/services/sync/providers/gdrive/**'
