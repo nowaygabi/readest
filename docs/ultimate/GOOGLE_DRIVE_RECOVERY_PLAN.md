@@ -117,14 +117,17 @@ A recuperação só estará pronta quando:
 - O callback interno recebe somente a lista de IDs selecionados; o código de autorização não é repassado a esse callback.
 - Os runners Android, desktop e iOS encaminham os IDs validados sem alterar o comportamento normal quando o Picker não é usado.
 - Existe um builder separado de configuração OAuth para o Picker, com `trigger_onepick=true`, `allow_folder_selection=true` e `allow_multiple=true`.
-- Foram adicionados testes unitários para parsing, normalização de IDs, validação CSRF, callback Android e configuração isolada do Picker.
+- A tela de integração do Google Drive ganhou a ação **Find old library**, disponível mesmo antes de conectar o sync normal.
+- Essa ação usa um token temporário em memória, não salva nem substitui as credenciais de sincronização e consulta apenas os IDs explicitamente selecionados.
+- O inspetor consulta metadados, `capabilities.canListChildren` e a quantidade de filhos realmente listados; não faz upload, download, cópia, exclusão ou movimentação.
+- Foram adicionados testes unitários para parsing, normalização de IDs, validação CSRF, callback Android, configuração isolada do Picker e inspeção de permissões.
 - Foi criado um workflow focado de regressão OAuth/Google Drive para a branch `ultimate-dev`.
 
 ### Ainda não concluído
 
-- O fluxo Picker ainda não está ligado a um botão/tela.
-- Não foi feita chamada real à API Drive com os IDs retornados.
+- O fluxo Picker já está ligado à ação da tela, mas ainda não foi executado com uma conta Google real.
+- A chamada real à API Drive está implementada, mas ainda não foi validada em dispositivo.
 - Não foi validado se selecionar a pasta permite listar seus descendentes.
 - Os testes e o build ainda não foram executados neste ambiente; os testes adicionados são código versionado, não resultados de execução.
 
-A próxima mudança deve ser um protótipo isolado de inspeção de permissões: abrir o Picker, obter os IDs, consultar metadados/capacidades e listar os filhos sem salvar o novo token nem alterar a sincronização normal.
+A próxima etapa é compilar o APK e executar a inspeção em uma pasta descartável. Somente depois de confirmar o comportamento de acesso aos descendentes, executar o mesmo teste na pasta antiga. A inspeção não deve alterar a sincronização normal nem salvar o token temporário.
