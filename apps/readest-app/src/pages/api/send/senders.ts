@@ -31,7 +31,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(403).json({ error: 'Not authenticated' });
   }
 
-  // Sender allowlist only matters for the email-in channel — gate it too.
+  // Sender allowlist is part of email-in. Ultimate keeps it available to
+  // every authenticated account; sender approval remains an anti-spoofing control.
   const plan = getUserProfilePlan(token);
   if (!isEmailInPlan(plan, getCustomizationPurchased(token))) {
     return res.status(403).json({
