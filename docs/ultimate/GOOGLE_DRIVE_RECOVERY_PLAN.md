@@ -130,4 +130,4 @@ A recuperação só estará pronta quando:
 - Não foi validado se selecionar a pasta permite listar seus descendentes.
 - Os testes e o build ainda não foram executados neste ambiente; os testes adicionados são código versionado, não resultados de execução.
 
-A próxima etapa é compilar o APK e executar a inspeção em uma pasta descartável. Somente depois de confirmar o comportamento de acesso aos descendentes, executar o mesmo teste na pasta antiga. A inspeção não deve alterar a sincronização normal nem salvar o token temporário.
+A próxima etapa é compilar o APK e executar a inspeção em uma pasta descartável. Somente depois de confirmar o comportamento de acesso aos descendentes, executar o mesmo teste na pasta antiga. A inspeção não deve alterar a sincronização normal nem salvar o token temporário. O usuário deve ser informado de que o consentimento concede acesso ao app somente aos itens selecionados, embora a operação de inspeção em si seja composta apenas por leituras.
