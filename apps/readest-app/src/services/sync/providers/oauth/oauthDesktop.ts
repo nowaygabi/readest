@@ -236,6 +236,7 @@ export const runDesktopDeepLinkOAuth = (
     redirectUri,
     authEndpoint: config.authEndpoint,
     authParams: config.authParams,
+    onRedirect: config.onRedirect,
     exchange: ({ code, verifier, redirectUri: uri }) =>
       exchangeCode(
         {
