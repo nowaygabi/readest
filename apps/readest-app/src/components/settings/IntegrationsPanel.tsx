@@ -164,10 +164,8 @@ const IntegrationsPanel: React.FC = () => {
       .then((s) => setICloudAvailable(!!s.available && !!s.documentsPath))
       .catch(() => setICloudAvailable(false));
   }, []);
-  // Third-party cloud sync will be a premium feature (any paid plan), but it is
-  // temporarily UNGATED while the feature stabilises — `isCloudSyncAllowed`
-  // returns true for every plan until `CLOUD_SYNC_REQUIRES_PREMIUM` is flipped
-  // back on. The `?? 'free'` keeps the (re-gated) loading state non-premium.
+  // Third-party cloud sync is available to every account in the Ultimate fork.
+  // The `?? 'free'` fallback keeps the state deterministic while profile data loads.
   const { userProfilePlan, customizationPurchased } = useQuotaStats();
   const isCloudSyncPremium = isCloudSyncAllowed(userProfilePlan ?? 'free', customizationPurchased);
   const premiumBadge = shouldShowCloudProviderBadge({
@@ -181,7 +179,7 @@ const IntegrationsPanel: React.FC = () => {
   const [subPage, setSubPage] = useState<SubPage>(null);
   // Signed out goes straight to sign-in: /user would show "Loading profile..."
   // before bouncing to /auth (#7755).
-  const openPremiumProvider = (page: SubPage) => {
+  const openCloudProvider = (page: SubPage) => {
     if (isCloudSyncPremium) setSubPage(page);
     else if (user) navigateToProfile(router);
     else navigateToLogin(router);
@@ -225,8 +223,7 @@ const IntegrationsPanel: React.FC = () => {
       requestedSubPage === 'onedrive' ||
       requestedSubPage === 'icloud' ||
       requestedSubPage === 'cloudsync';
-    // Cloud-sync sub-pages are premium-gated. If the plan is still loading, wait
-    // (don't consume the request); once known, only honor it for paid plans.
+    // Cloud-sync sub-pages are available to every account in the Ultimate fork.
     if (isCloudRequest && !isCloudSyncPremium) {
       if (userProfilePlan === undefined) return;
       setRequestedSubPage(null);
@@ -808,7 +805,7 @@ const IntegrationsPanel: React.FC = () => {
                   isEnabled: !!settings.googleDrive?.enabled,
                 })}
                 onToggle={(next) => toggleCloudProvider('gdrive', next)}
-                onOpen={() => openPremiumProvider('gdrive')}
+                onOpen={() => openCloudProvider('gdrive')}
                 toggleLabel={_('Sync with Google Drive')}
               />
             )}
