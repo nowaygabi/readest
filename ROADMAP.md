@@ -421,3 +421,25 @@ As tarefas devem ser convertidas em issues pequenas e rastreáveis. Cada issue d
 - Riscos e estratégia de rollback.
 
 **Este roadmap é vivo:** atualizar prioridades e status após auditorias do código, feedback de uso e mudanças no upstream. Não assumir que todos os itens são necessários ou tecnicamente viáveis sem investigação.
+
+
+---
+
+## 19. Baseline encontrado na auditoria técnica
+
+Antes de abrir tarefas para implementar algo, consultar [`docs/ultimate/TECHNICAL_AUDIT.md`](docs/ultimate/TECHNICAL_AUDIT.md). O código atual já possui, entre outros:
+
+- Biblioteca com estantes/grupos, tags, filtros, ordenação, busca e edição de metadados.
+- Leitura paralela, anotações, Notebook, dicionários, tradução, TTS, audiobooks e read-along.
+- IA com indexação/RAG, assistente contextual e múltiplos provedores.
+- Estatísticas com banco, gráficos, calendário, heatmap e sincronização.
+- Integrações com Google Drive, OneDrive, iCloud, S3, WebDAV, KOReader Sync, OPDS/Calibre, Notion, Obsidian e Readwise, além de outros serviços.
+- Backup de biblioteca, estatísticas, vocabulário e configurações.
+
+Esses recursos devem ser tratados como **existentes, sujeitos a validação e aprimoramento**, não como tarefas para reconstruir do zero. A lista de funcionalidades novas precisa ser refinada após auditoria por domínio.
+
+**Prioridades técnicas confirmadas para investigação:**
+1. Preservação e migração segura da biblioteca antiga do Google Drive.
+2. Assinatura persistente do APK Release para permitir atualizações.
+3. Baseline automatizado de testes e regressões do fork.
+4. Auditoria de lacunas reais na biblioteca, Knowledge Hub e IA.
