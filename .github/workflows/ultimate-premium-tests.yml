@@ -35,7 +35,9 @@ on:
       - 'apps/readest-app/src/__tests__/services/premium-gates-offline.test.ts'
       - 'apps/readest-app/src/__tests__/services/send-address-plan-gate.test.ts'
       - 'apps/readest-app/src/__tests__/components/settings/IntegrationsPanel-premium-rows.test.tsx'
+      - 'apps/readest-app/src/__tests__/components/settings/cloudSyncStatus.test.ts'
       - 'apps/readest-app/src/__tests__/components/settings/TTSPanel.test.tsx'
+      - 'apps/readest-app/src/__tests__/app/user/profile-sections.test.tsx'
       - '.github/workflows/ultimate-premium-tests.yml'
 
 permissions:
