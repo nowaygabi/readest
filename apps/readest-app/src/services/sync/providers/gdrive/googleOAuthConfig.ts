@@ -9,6 +9,7 @@ import {
   deriveReverseDnsRedirectUri,
 } from './auth/reverseDnsRedirect';
 import type { OAuthClientConfig } from '@/services/sync/providers/oauth/oauthFlow';
+import type { RedirectResult } from '@/services/sync/providers/oauth/parseRedirect';
 
 /** Google's OAuth 2.0 authorization endpoint (the page where the user consents). */
 export const GOOGLE_AUTH_ENDPOINT = 'https://accounts.google.com/o/oauth2/v2/auth';
@@ -31,3 +32,29 @@ export const buildGoogleOAuthConfig = (clientId: string, scope: string): OAuthCl
   redirectScheme: deriveReverseDnsRedirectScheme(clientId),
   authParams: { access_type: 'offline', prompt: 'consent' },
 });
+
+
+/**
+ * Build an isolated Google Picker authorization request for explicit library
+ * recovery. The normal Drive connect flow intentionally does not use Picker.
+ * Folder selection is enabled for discovery, while multi-select lets the user
+ * explicitly authorize individual files if selecting a folder alone does not
+ * grant access to its descendants.
+ */
+export const buildGoogleDrivePickerOAuthConfig = (
+  clientId: string,
+  scope: string,
+  onRedirect: (result: RedirectResult) => void,
+): OAuthClientConfig => {
+  const config = buildGoogleOAuthConfig(clientId, scope);
+  return {
+    ...config,
+    authParams: {
+      ...config.authParams,
+      trigger_onepick: 'true',
+      allow_folder_selection: 'true',
+      allow_multiple: 'true',
+    },
+    onRedirect,
+  };
+};
