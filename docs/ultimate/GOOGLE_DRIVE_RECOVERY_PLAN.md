@@ -111,4 +111,20 @@ A recuperação só estará pronta quando:
 
 ## 7. Estado
 
-Nenhuma implementação de Picker foi ativada nesta etapa. A próxima mudança de código deve ser um protótipo isolado, com testes automatizados e sem alterar o fluxo normal de sincronização.
+### Concluído nesta etapa
+
+- O parser de redirect agora extrai `picked_file_ids` depois de validar o esquema/caminho do callback e o parâmetro OAuth `state`.
+- O callback interno recebe somente a lista de IDs selecionados; o código de autorização não é repassado a esse callback.
+- Os runners Android, desktop e iOS encaminham os IDs validados sem alterar o comportamento normal quando o Picker não é usado.
+- Existe um builder separado de configuração OAuth para o Picker, com `trigger_onepick=true`, `allow_folder_selection=true` e `allow_multiple=true`.
+- Foram adicionados testes unitários para parsing, normalização de IDs, validação CSRF, callback Android e configuração isolada do Picker.
+- Foi criado um workflow focado de regressão OAuth/Google Drive para a branch `ultimate-dev`.
+
+### Ainda não concluído
+
+- O fluxo Picker ainda não está ligado a um botão/tela.
+- Não foi feita chamada real à API Drive com os IDs retornados.
+- Não foi validado se selecionar a pasta permite listar seus descendentes.
+- Os testes e o build ainda não foram executados neste ambiente; os testes adicionados são código versionado, não resultados de execução.
+
+A próxima mudança deve ser um protótipo isolado de inspeção de permissões: abrir o Picker, obter os IDs, consultar metadados/capacidades e listar os filhos sem salvar o novo token nem alterar a sincronização normal.
