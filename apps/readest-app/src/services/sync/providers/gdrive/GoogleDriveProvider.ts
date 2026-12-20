@@ -589,10 +589,9 @@ class DriveProviderImpl {
   }
 
   /**
-   * Find a directly-nested child by name under `parentId`. When duplicate
-   * folders exist, prefer the one that already contains the Readest library
-   * markers instead of choosing an arbitrary id: this prevents a newly-created
-   * empty /Readest folder from shadowing the user's existing library.
+   * Find a directly-nested child by name under `parentId`. Returns the
+   * deterministic (lexicographically smallest) id when multiple same-named
+   * children exist, so racing resolvers converge on one; null when none exist.
    */
   private async findChild(name: string, parentId: string): Promise<string | null> {
     const res = await this.authedFetch(listUrl(listQuery(name, parentId)), HTTP_GET);

@@ -15,6 +15,7 @@ import { useParagraphMode } from '@/app/reader/hooks/useParagraphMode';
 import type { FoliateView } from '@/types/view';
 import { eventDispatcher } from '@/utils/event';
 import { hasReaderControlsOverlay, hasReaderModal } from '@/app/reader/utils/readerOverlay';
+import { handleKeydown } from '@/app/reader/utils/iframeEventHandlers';
 import { ParagraphIterator } from '@/utils/paragraph';
 import {
   getParagraphActionForKey,
@@ -691,6 +692,27 @@ describe('paragraph mode', () => {
     expect(hasReaderControlsOverlay()).toBe(false);
   });
 
+  it('steps paragraphs on Up/Down typed in the book behind it, and takes focus back (#8263)', async () => {
+    const dispatchSpy = vi.spyOn(eventDispatcher, 'dispatch');
+    const { container, overlayBookKey } = await renderVisibleOverlay(vi.fn());
+    // Focus slipped into the book: keys arrive through the book's own handler.
+    const book = document.createElement('div');
+    book.tabIndex = -1;
+    document.body.appendChild(book);
+    book.focus();
+    dispatchSpy.mockClear();
+
+    const down = new KeyboardEvent('keydown', { key: 'ArrowDown', cancelable: true });
+    handleKeydown(overlayBookKey, down);
+    expect(dispatchSpy).toHaveBeenCalledWith('paragraph-next', { bookKey: overlayBookKey });
+    expect(down.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(getDialog(container));
+
+    handleKeydown(overlayBookKey, new KeyboardEvent('keydown', { key: 'ArrowUp' }));
+    expect(dispatchSpy).toHaveBeenCalledWith('paragraph-prev', { bookKey: overlayBookKey });
+    book.remove();
+  });
+
   it('focuses the dialog when it opens so it receives keys directly (#4717)', async () => {
     const { container } = await renderVisibleOverlay(vi.fn());
     const dialog = getDialog(container);
@@ -760,6 +782,17 @@ describe('paragraph mode', () => {
 
     expect(fireEvent.wheel(dialog, { deltaY: 100 })).toBe(false);
     expect(dispatchSpy).toHaveBeenCalledWith('paragraph-next', { bookKey: overlayBookKey });
+  });
+
+  // Chromium turns a touchpad pinch into Ctrl+wheel (#9107).
+  it('stays on the paragraph on a touchpad pinch', async () => {
+    const dispatchSpy = vi.spyOn(eventDispatcher, 'dispatch');
+    const { container, overlayBookKey } = await renderVisibleOverlay(vi.fn());
+    const dialog = await waitFor(() => getDialog(container));
+    dispatchSpy.mockClear();
+
+    expect(fireEvent.wheel(dialog, { deltaY: 4, ctrlKey: true })).toBe(false);
+    expect(dispatchSpy).not.toHaveBeenCalledWith('paragraph-next', { bookKey: overlayBookKey });
   });
 
   it('still changes paragraphs on a wheel over a paragraph taller than its frame (#7434)', async () => {

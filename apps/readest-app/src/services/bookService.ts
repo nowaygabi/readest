@@ -1,5 +1,5 @@
 import { SystemSettings } from '@/types/settings';
-import { FileSystem, AppPlatform, BaseDir, OsPlatform } from '@/types/system';
+import { FileSystem, AppPlatform, AppService, BaseDir, OsPlatform } from '@/types/system';
 import {
   Book,
   BookConfig,
@@ -27,20 +27,25 @@ import {
   getBookDocPageCount,
 } from '@/utils/book';
 import type { BookNav } from '@/services/nav';
-import { partialMD5, md5 } from '@/utils/md5';
+import { partialMD5, partialMD5FromBytes, md5 } from '@/utils/md5';
+import { getAppVersion } from '@/utils/version';
 import { getBaseFilename, getFilename, stripDuplicateMarker } from '@/utils/path';
 import { BookDoc, DocumentLoader } from '@/libs/document';
-import { hasMediaOverlays } from '@/services/tts/mediaOverlay';
+import { hasEmbeddedNarration } from '@/services/tts/mediaOverlay';
 import { getAudiobookDirectory, isAudiobookFilePath } from '@/services/audiobook/storage';
 import { isAudiobook } from '@/utils/audiobook';
 import { tryNativeParseEpub } from '@/utils/tauriEpubBridge';
 import { tryNativeParseMobi } from '@/utils/tauriMobiBridge';
 import { tryNativeParsePdf } from '@/utils/tauriPdfBridge';
 import { isPseStreamFileName, openPseStreamBook, parsePseStreamFileName } from './opds/pseStream';
-import { DEFAULT_BOOK_SEARCH_CONFIG, DEFAULT_FIXED_LAYOUT_VIEW_SETTINGS } from './constants';
+import {
+  DEFAULT_BOOK_SEARCH_CONFIG,
+  DEFAULT_FIXED_LAYOUT_VIEW_SETTINGS,
+  SUPPORTED_BOOK_EXTS,
+} from './constants';
 import { isContentURI, isValidURL, makeSafeFilename } from '@/utils/misc';
 import { deserializeConfig, serializeConfig, serializeRawConfig } from '@/utils/serializer';
-import { ClosableFile } from '@/utils/file';
+import { ClosableFile, readAndClose } from '@/utils/file';
 import { TxtToEpubConverter } from '@/utils/txt';
 import { svg2png } from '@/utils/svg';
 import { normalizeMetadataIsbn } from '@/utils/isbn';
@@ -193,6 +198,20 @@ export function selectNewImportableFiles(
 }
 
 /**
+ * The extensions a watched folder's auto-import scans pick up: the formats
+ * ticked in the Import-from-Folder dialog when the folder was watched, or every
+ * supported book format for a folder watched before those were recorded.
+ * `folder` is the path exactly as stored in `settings.autoImportFolders`.
+ */
+export function getWatchedFolderExtensions(
+  folder: string,
+  formatsByFolder: Record<string, string[]> | undefined,
+): string[] {
+  const recorded = formatsByFolder?.[folder];
+  return recorded?.length ? recorded : SUPPORTED_BOOK_EXTS.filter((ext) => ext !== 'rbooks');
+}
+
+/**
  * Whether a scanned file sits under a hidden (dot-prefixed) subdirectory of the
  * scanned folder, e.g. Resilio Sync's `.sync/Archive` or `.git` (issue #6425).
  * `relativePath` is relative to the chosen folder, so a folder that is itself
@@ -299,7 +318,7 @@ export async function getCachedImageUrl(ctx: CoverContext, pathOrUrl: string): P
     return await ctx.fs.getImageURL(cachedPath);
   } else {
     const file = await ctx.fs.openFile(pathOrUrl, 'None');
-    await ctx.fs.writeFile(cachedKey, 'Cache', await file.arrayBuffer());
+    await ctx.fs.writeFile(cachedKey, 'Cache', await readAndClose(file));
     return await ctx.fs.getImageURL(cachedPath);
   }
 }
@@ -326,11 +345,7 @@ function imageToArrayBuffer(
         .then(resolve)
         .catch(reject);
     } else if (ctx.appPlatform === 'tauri' && imageFile) {
-      ctx.fs
-        .openFile(imageFile, 'None')
-        .then((file) => file.arrayBuffer())
-        .then(resolve)
-        .catch(reject);
+      ctx.fs.openFile(imageFile, 'None').then(readAndClose).then(resolve).catch(reject);
     } else if (ctx.appPlatform === 'tauri' && imageUrl) {
       tauriFetch(imageUrl, { method: 'GET' })
         .then((response) => response.arrayBuffer())
@@ -367,7 +382,11 @@ export async function updateCoverImage(
 export async function computeCoverHash(fs: FileSystem, book: Book): Promise<string | null> {
   if (!(await fs.exists(getCoverFilename(book), 'Books'))) return null;
   const coverFile = await fs.openFile(getCoverFilename(book), 'Books');
-  return partialMD5(coverFile);
+  try {
+    return await partialMD5(coverFile);
+  } finally {
+    await (coverFile as ClosableFile)?.close?.();
+  }
 }
 
 // --- Book Merge ---
@@ -519,6 +538,11 @@ export interface ImportBookInternalOptions extends ImportBookOptions {
    */
   osPlatform?: OsPlatform;
 }
+
+// Book files an import is writing right now. The folder-import pool runs
+// imports of identical bytes at once (#5601), and the second must not take
+// the first's copy, still partway, for a file an interrupted import left short.
+const bookFilesBeingWritten = new Set<string>();
 
 /**
  * Import a book file (path, remote URL, content URI or in-memory File) into
@@ -824,7 +848,7 @@ export async function importBook(
       // Cached here because the library list never opens the book: it is a
       // property of the file, so it is re-derived on every (re)import rather
       // than synced as user data.
-      hasNarration: hasMediaOverlays(loadedBook) || undefined,
+      hasNarration: (await hasEmbeddedNarration(loadedBook)) || undefined,
       pageCount: getBookDocPageCount(loadedBook, format),
       metadata: loadedBook.metadata,
       createdAt: existingBook ? existingBook.createdAt : Date.now(),
@@ -900,6 +924,8 @@ export async function importBook(
       existingBook.metadataUpdatedAt = existingBook.updatedAt;
       existingBook.downloadedAt = Date.now();
     }
+    // The native parsers read no Media Overlays, so their imports can't tell.
+    if (existingBook && !nativeHash) existingBook.hasNarration = book.hasNarration;
 
     // Idempotent create (recursive): a plain createDir defaults to
     // non-recursive and throws if the dir already exists, and the check-then-
@@ -908,35 +934,52 @@ export async function importBook(
     // (Sentry READEST-H). create_dir_all is a no-op when the dir exists.
     await fs.createDir(getDir(book), 'Books', true);
     const bookFilename = getLocalBookFilename(book);
+    const canWriteBookFile = saveBook && !transient && !effectiveInPlace && !!fileobj;
+    const bookFileExists = canWriteBookFile && (await fs.exists(bookFilename, 'Books'));
+    // An import killed mid-copy leaves a short file here. Trusting it because
+    // it exists made the next import of the same book report success on a
+    // book that can't open (#8307).
+    const bookFileIsShort =
+      bookFileExists &&
+      !bookFilesBeingWritten.has(bookFilename) &&
+      (await fs.stats(bookFilename, 'Books')).size < fileobj!.size;
+    if (bookFileIsShort) {
+      // The short file may have been uploaded; upload the whole one again.
+      book.uploadedAt = null;
+      if (existingBook) existingBook.uploadedAt = null;
+    }
     const willWriteBookFile =
-      saveBook &&
-      !transient &&
-      !effectiveInPlace &&
-      !!fileobj &&
-      (!(await fs.exists(bookFilename, 'Books')) ||
+      canWriteBookFile &&
+      (!bookFileExists ||
+        bookFileIsShort ||
         (overwrite && file !== `${await fs.getPrefix('Books')}/${bookFilename}`));
     if (willWriteBookFile && fileobj) {
-      if (/(\.txt|\.docx|\.rtf)$/i.test(filename)) {
-        // The import converted fileobj in memory; the file at `path` still
-        // holds the original document, so write the EPUB bytes — never copy
-        // the source path into Books.
-        await fs.writeFile(bookFilename, 'Books', fileobj);
-      } else if (typeof file === 'string' && isContentURI(file)) {
-        // openFile has already materialized opaque providers into a seekable
-        // NativeFile. Reuse that path instead of streaming the provider URI a
-        // second time into Books.
-        await fs.writeFile(bookFilename, 'Books', fileobj);
-      } else if (typeof file === 'string' && !isValidURL(file)) {
-        try {
-          // try to copy the file directly first in case of large files to avoid memory issues
-          // on desktop when reading recursively from selected directory the direct copy will fail
-          // due to permission issues, then fallback to read and write files
-          await fs.copyFile(file, 'None', bookFilename, 'Books');
-        } catch {
-          await fs.writeFile(bookFilename, 'Books', await fileobj.arrayBuffer());
+      bookFilesBeingWritten.add(bookFilename);
+      try {
+        if (/(\.txt|\.docx|\.rtf)$/i.test(filename)) {
+          // The import converted fileobj in memory; the file at `path` still
+          // holds the original document, so write the EPUB bytes — never copy
+          // the source path into Books.
+          await fs.writeFile(bookFilename, 'Books', fileobj);
+        } else if (typeof file === 'string' && isContentURI(file)) {
+          // openFile has already materialized opaque providers into a seekable
+          // NativeFile. Reuse that path instead of streaming the provider URI a
+          // second time into Books.
+          await fs.writeFile(bookFilename, 'Books', fileobj);
+        } else if (typeof file === 'string' && !isValidURL(file)) {
+          try {
+            // try to copy the file directly first in case of large files to avoid memory issues
+            // on desktop when reading recursively from selected directory the direct copy will fail
+            // due to permission issues, then fallback to read and write files
+            await fs.copyFile(file, 'None', bookFilename, 'Books');
+          } catch {
+            await fs.writeFile(bookFilename, 'Books', await fileobj.arrayBuffer());
+          }
+        } else {
+          await fs.writeFile(bookFilename, 'Books', fileobj);
         }
-      } else {
-        await fs.writeFile(bookFilename, 'Books', fileobj);
+      } finally {
+        bookFilesBeingWritten.delete(bookFilename);
       }
     }
     // A metaHash match re-keys the book to the incoming file's hash directory
@@ -961,23 +1004,17 @@ export async function importBook(
         console.warn('Failed to carry the custom cover to the new book directory:', error);
       }
     }
-    if (saveCover && (!(await fs.exists(getCoverFilename(book), 'Books')) || overwrite)) {
-      let cover = await loadedBook.getCover();
-      if (cover?.type === 'image/svg+xml') {
-        try {
-          console.log('Converting SVG cover to PNG...');
-          cover = await svg2png(cover);
-        } catch {}
-      }
+    let writtenCoverHash: string | undefined;
+    if (saveCover && (overwrite || !(await fs.exists(getCoverFilename(book), 'Books')))) {
+      const cover = await getBookDocCover(loadedBook);
       if (cover) {
         const coverBytes = await cover.arrayBuffer();
         await fs.writeFile(getCoverFilename(book), 'Books', coverBytes);
+        writtenCoverHash = partialMD5FromBytes(coverBytes);
       }
     }
-    // Maintain coverHash === partialMD5(cover.png) so cross-device cover sync
-    // can detect changes (issue #4544). Read from disk regardless of whether we
-    // just wrote it — a hash-match reimport may reuse an existing cover.
-    const coverHash = await computeCoverHash(fs, book);
+    // A reimport can keep a custom cover instead of the embedded one (#4544).
+    const coverHash = writtenCoverHash ?? (await computeCoverHash(fs, book));
     book.coverHash = coverHash;
     if (existingBook) existingBook.coverHash = coverHash;
     const prepareConfig = async (
@@ -1277,7 +1314,9 @@ export async function saveBookConfig(
   } else {
     serializedConfig = serializeRawConfig(config);
   }
-  await fs.writeFile(getConfigFilename(book), 'Books', serializedConfig);
+  // Rewritten on every page turn: written in place, a power cut could empty it
+  // and lose the book's notes and bookmarks (#8714).
+  await fs.writeFile(getConfigFilename(book), 'Books', serializedConfig, { atomic: true });
 }
 
 export async function loadBookNav(fs: FileSystem, book: Book): Promise<BookNav | null> {
@@ -1297,6 +1336,93 @@ export async function saveBookNav(fs: FileSystem, book: Book, nav: BookNav): Pro
   await fs.writeFile(getBookNavFilename(book), 'Books', JSON.stringify(nav));
 }
 
+// The app's cache folder, not the book's: backups and sync leave it out.
+const getBookCachePath = (book: Book, name: string) => `book-cache/${book.hash}/${name}`;
+
+/**
+ * Tells the file the book opens from what it was before an edit: a book read in place keeps its
+ * hash when its file changes. Null when there is no file to tell, or no telling it.
+ */
+export async function getBookFileStamp(fs: FileSystem, book: Book): Promise<string | null> {
+  try {
+    const source = await resolveBookContentSource(fs, book);
+    if (source.kind !== 'managed' && source.kind !== 'external') return null;
+    const { size, mtime } = await fs.stats(source.path, source.base);
+    return `${size}-${mtime?.getTime() ?? 0}`;
+  } catch {
+    return null;
+  }
+}
+
+// `fileStamp` is the file's as the book opened, so that what an open keeps after the file has
+// changed under it isn't taken for the new file's.
+const getBookCacheHeader = (fileStamp: string) => `${getAppVersion()} ${fileStamp}\n`;
+
+/**
+ * What an open of the book kept under `name` for its next open, or null when nothing was kept, it
+ * came from another file (`getBookFileStamp`) or another version of the app kept it: its parsing
+ * and transforms may differ.
+ */
+export async function loadBookCache(
+  fs: FileSystem,
+  book: Book,
+  name: string,
+  fileStamp: string,
+): Promise<string | null> {
+  try {
+    const kept = (await fs.readFile(getBookCachePath(book, name), 'Cache', 'text')) as string;
+    const header = getBookCacheHeader(fileStamp);
+    return kept.startsWith(header) ? kept.slice(header.length) : null;
+  } catch {
+    return null;
+  }
+}
+
+// All books' caches together stay under this; the books that kept something longest ago go first.
+const BOOK_CACHE_LIMIT = 128 * 1024 * 1024;
+// { [book hash]: { size: bytes on disk, used: when it last kept something } }
+const BOOK_CACHE_INDEX = 'book-cache/index.json';
+type BookCacheIndex = Record<string, { size: number; used: number }>;
+let bookCacheIndexing: Promise<void> = Promise.resolve();
+
+const updateBookCacheIndex = async (fs: FileSystem, hash: string, added: number) => {
+  let index: BookCacheIndex = {};
+  try {
+    index = JSON.parse((await fs.readFile(BOOK_CACHE_INDEX, 'Cache', 'text')) as string);
+  } catch {}
+  index[hash] = { size: (index[hash]?.size ?? 0) + added, used: Date.now() };
+  let total = Object.values(index).reduce((sum, { size }) => sum + size, 0);
+  const oldest = Object.keys(index)
+    .filter((h) => h !== hash)
+    .sort((a, b) => index[a]!.used - index[b]!.used);
+  for (const h of oldest) {
+    if (total <= BOOK_CACHE_LIMIT) break;
+    await fs.removeDir(`book-cache/${h}`, 'Cache', true).catch(() => {});
+    total -= index[h]!.size;
+    delete index[h];
+  }
+  await fs.writeFile(BOOK_CACHE_INDEX, 'Cache', JSON.stringify(index));
+};
+
+export async function saveBookCache(
+  fs: FileSystem,
+  book: Book,
+  name: string,
+  data: string,
+  fileStamp: string,
+): Promise<void> {
+  const path = getBookCachePath(book, name);
+  const size = async () => (await fs.stats(path, 'Cache').catch(() => null))?.size ?? 0;
+  const replaced = await size();
+  await fs.writeFile(path, 'Cache', `${getBookCacheHeader(fileStamp)}${data}`);
+  const added = (await size()) - replaced;
+  // one at a time, each reading what the last one wrote
+  bookCacheIndexing = bookCacheIndexing
+    .then(() => updateBookCacheIndex(fs, book.hash, added))
+    .catch((e) => console.warn('Failed to update the book cache index', e));
+  await bookCacheIndexing;
+}
+
 export async function fetchBookDetails(
   fs: FileSystem,
   book: Book,
@@ -1311,6 +1437,39 @@ export async function fetchBookDetails(
   try {
     bookDoc = (await new DocumentLoader(file).open()).book;
     return bookDoc.metadata;
+  } finally {
+    try {
+      await bookDoc?.destroy?.();
+    } catch {}
+    const f = file as ClosableFile;
+    if (f && f.close) {
+      await f.close();
+    }
+  }
+}
+
+/** The cover embedded in a book, with an SVG cover converted to PNG. */
+async function getBookDocCover(bookDoc: BookDoc): Promise<Blob | null> {
+  let cover = await bookDoc.getCover();
+  if (cover?.type === 'image/svg+xml') {
+    try {
+      console.log('Converting SVG cover to PNG...');
+      cover = await svg2png(cover);
+    } catch {}
+  }
+  return cover;
+}
+
+/**
+ * Read the cover embedded in a book's file, which may differ from the cover.png
+ * stored at import once the file is edited elsewhere (#8299).
+ */
+export async function extractBookCover(fs: FileSystem, book: Book): Promise<Blob | null> {
+  const { file } = await loadBookContent(fs, book);
+  let bookDoc: BookDoc | undefined;
+  try {
+    ({ book: bookDoc } = await new DocumentLoader(file).open());
+    return bookDoc ? await getBookDocCover(bookDoc) : null;
   } finally {
     try {
       await bookDoc?.destroy?.();
@@ -1372,28 +1531,24 @@ export async function refreshBookMetadata(fs: FileSystem, book: Book): Promise<b
   }
 }
 
+export async function openBookExport(fs: FileSystem, book: Book) {
+  const { source, file } = await openBookFileContent(fs, book);
+  const filename = `${makeSafeFilename(book.title)}.${book.format.toLowerCase()}`;
+  return { source, file, filename, mimeType: file.type || 'application/octet-stream' };
+}
+
 export async function exportBook(
   fs: FileSystem,
   book: Book,
-  resolveFilePath: (path: string, base: BaseDir) => Promise<string>,
-  copyFile: (srcPath: string, srcBase: BaseDir, dstPath: string, dstBase: BaseDir) => Promise<void>,
-  saveFile: (
-    filename: string,
-    content: ArrayBuffer,
-    options?: { filePath?: string; mimeType?: string },
-  ) => Promise<boolean>,
-): Promise<boolean> {
-  const { source, file } = await openBookFileContent(fs, book);
+  app: Pick<AppService, 'resolveFilePath' | 'copyFile' | 'saveFile'>,
+) {
+  const { source, file, filename, mimeType } = await openBookExport(fs, book);
   const content = await file.arrayBuffer();
-  const filename = `${makeSafeFilename(book.title)}.${book.format.toLowerCase()}`;
-  const mimeType = file.type || 'application/octet-stream';
-  if (source.kind === 'url') {
-    return await saveFile(filename, content, { mimeType });
-  }
-  let filePath = await resolveFilePath(source.path, source.base);
+  if (source.kind === 'url') return app.saveFile(filename, content, { mimeType });
+  let filePath = await app.resolveFilePath(source.path, source.base);
   if (getFilename(filePath) !== filename) {
-    await copyFile(source.path, source.base, filename, 'Temp');
-    filePath = await resolveFilePath(filename, 'Temp');
+    await app.copyFile(source.path, source.base, filename, 'Temp');
+    filePath = await app.resolveFilePath(filename, 'Temp');
   }
-  return await saveFile(filename, content, { filePath, mimeType });
+  return app.saveFile(filename, content, { filePath, mimeType });
 }

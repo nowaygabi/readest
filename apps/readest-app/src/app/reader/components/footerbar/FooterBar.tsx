@@ -8,14 +8,18 @@ import React, {
   useSyncExternalStore,
 } from 'react';
 import { useEnv } from '@/context/EnvContext';
+import { useAnnotationHovered } from '@/app/reader/hooks/useAnnotationHovered';
 import { useSpatialNavigation } from '@/app/reader/hooks/useSpatialNavigation';
 import { useWindowFocusRestore } from '@/app/reader/hooks/useWindowFocusRestore';
 import { getBookProgress, useReaderProgressStore } from '@/store/readerProgressStore';
 import { useReaderStore } from '@/store/readerStore';
+import { useBookViewState } from '@/app/reader/hooks/useBookViewState';
+import { useFirstPageShown } from '@/app/reader/hooks/useFirstPageShown';
 import { useSidebarStore } from '@/store/sidebarStore';
 import { useBookDataStore } from '@/store/bookDataStore';
 import { FIXED_LAYOUT_FORMATS } from '@/types/book';
 import { useTranslation } from '@/hooks/useTranslation';
+import { getDirFromUILanguage } from '@/utils/rtl';
 import { useDeviceControlStore } from '@/store/deviceStore';
 import { useThemeStore } from '@/store/themeStore';
 import { eventDispatcher } from '@/utils/event';
@@ -37,6 +41,7 @@ const FooterBar: React.FC<FooterBarProps> = ({
   gridInsets,
 }) => {
   const _ = useTranslation();
+  const isUiRtl = getDirFromUILanguage() === 'rtl';
   const { appService } = useEnv();
   const isIPhoneDuo = useThemeStore((s) => s.isIPhoneDuo);
   // The book's config and progress change on every page turn and progress
@@ -45,10 +50,22 @@ const FooterBar: React.FC<FooterBarProps> = ({
   const setConfig = useBookDataStore((s) => s.setConfig);
   const isFixedLayout = useBookDataStore((s) => !!s.getBookData(bookKey)?.isFixedLayout);
   const sections = useBookDataStore((s) => s.getBookData(bookKey)?.bookDoc?.sections);
-  const { hoveredBookKey, setHoveredBookKey, bottomBarTab, setBottomBarTab } = useReaderStore();
-  const { getView, getViewState, getViewSettings } = useReaderStore();
-  const { isSideBarVisible, isSideBarPinned, setSideBarVisible } = useSidebarStore();
-  const { acquireBackKeyInterception, releaseBackKeyInterception } = useDeviceControlStore();
+  // Selected, not whole stores: an opening book updates the reader store many times, and this
+  // re-renders with its panels and buttons. It follows its book's view state (settings, the view).
+  const hoveredBookKey = useReaderStore((s) => s.hoveredBookKey);
+  const setHoveredBookKey = useReaderStore((s) => s.setHoveredBookKey);
+  const bottomBarTab = useReaderStore((s) => s.bottomBarTab);
+  const setBottomBarTab = useReaderStore((s) => s.setBottomBarTab);
+  const getView = useReaderStore((s) => s.getView);
+  const getViewState = useReaderStore((s) => s.getViewState);
+  const getViewSettings = useReaderStore((s) => s.getViewSettings);
+  useBookViewState(bookKey);
+  const firstPageShown = useFirstPageShown(bookKey);
+  const isSideBarVisible = useSidebarStore((s) => s.isSideBarVisible);
+  const isSideBarPinned = useSidebarStore((s) => s.isSideBarPinned);
+  const setSideBarVisible = useSidebarStore((s) => s.setSideBarVisible);
+  const acquireBackKeyInterception = useDeviceControlStore((s) => s.acquireBackKeyInterception);
+  const releaseBackKeyInterception = useDeviceControlStore((s) => s.releaseBackKeyInterception);
 
   const view = getView(bookKey);
   const viewState = getViewState(bookKey);
@@ -56,9 +73,11 @@ const FooterBar: React.FC<FooterBarProps> = ({
 
   const actionTab = hoveredBookKey === bookKey ? bottomBarTab : '';
   const isVisible = hoveredBookKey === bookKey;
+  // The hidden footer builds its bars and panels once the book's first page is on screen, so they
+  // don't hold the page back (or at once if shown before that).
+  const showTools = firstPageShown || isVisible;
 
-  const docs = view?.renderer.getContents() ?? [];
-  const pointerInDoc = docs.some(({ doc }) => doc?.body?.style.cursor === 'pointer');
+  const annotationHovered = useAnnotationHovered(view);
   const isWindowFocusRestore = useWindowFocusRestore();
 
   // A hidden footer keeps the position it last showed and catches up in the
@@ -114,20 +133,20 @@ const FooterBar: React.FC<FooterBarProps> = ({
           const { total } = getScreenPageInfo(bookKey, view, sections!, getBookProgress(bookKey));
           const page = Math.max(0, Math.ceil((value / 100) * total) - 1);
           const fraction = getScreenPageFraction(bookKey, view, sections!, page);
-          if (fraction !== null) view.goTo({ fraction }, { step: true });
+          if (fraction !== null) view.goTo({ fraction }, { step: 'slider' });
         } else {
-          view.goTo({ fraction: value / 100.0 }, { step: true });
+          view.goTo({ fraction: value / 100.0 }, { step: 'slider' });
         }
       }, 100),
     [view, screenPages, bookKey, sections],
   );
 
   const handleGoPrevPage = useCallback(() => {
-    view?.renderer.prev();
+    view?.renderer.prev(undefined, { discrete: true });
   }, [view]);
 
   const handleGoNextPage = useCallback(() => {
-    view?.renderer.next();
+    view?.renderer.next(undefined, { discrete: true });
   }, [view]);
 
   const handleGoPrevSection = useCallback(() => {
@@ -272,13 +291,16 @@ const FooterBar: React.FC<FooterBarProps> = ({
     (isFixedLayout && viewSettings?.zoomLevel && viewSettings.zoomLevel > 100);
 
   const containerClasses = clsx(
-    'footer-bar shadow-xs bottom-0 left-0 z-10 flex w-full flex-col',
+    'footer-bar shadow-xs bottom-0 start-0 z-10 flex w-full flex-col',
     !forceMobileLayout && 'sm:h-[52px] sm:bg-base-100 not-eink:sm:border-none',
     'not-eink:border-base-300/50 eink:border-base-content border-t',
     'transition-[opacity,transform] duration-300',
     getFooterBarPosition(forceMobileLayout || window.innerWidth < 640, isSideBarPinned),
-    appService?.hasRoundedWindow && 'rounded-window-bottom-right',
-    !isSideBarVisible && appService?.hasRoundedWindow && 'rounded-window-bottom-left',
+    appService?.hasRoundedWindow &&
+      (isUiRtl ? 'rounded-window-bottom-left' : 'rounded-window-bottom-right'),
+    !isSideBarVisible &&
+      appService?.hasRoundedWindow &&
+      (isUiRtl ? 'rounded-window-bottom-right' : 'rounded-window-bottom-left'),
     isHoveredAnim && 'hover-bar-anim',
     !forceMobileLayout &&
       (needHorizontalScroll
@@ -300,9 +322,9 @@ const FooterBar: React.FC<FooterBarProps> = ({
         role='none'
         tabIndex={-1}
         className={clsx(
-          'absolute bottom-0 left-0 z-10 flex h-[52px] w-full',
+          'absolute bottom-0 start-0 z-10 flex h-[52px] w-full',
           needHorizontalScroll && [HORIZONTAL_SCROLLBAR_LIFT, 'sm:h-7!'],
-          isMobile || pointerInDoc ? 'pointer-events-none' : '',
+          isMobile || annotationHovered ? 'pointer-events-none' : '',
         )}
         onMouseEnter={() => !isMobile && setHoveredBookKey(bookKey)}
         onTouchStart={() => !isMobile && setHoveredBookKey(bookKey)}
@@ -327,17 +349,20 @@ const FooterBar: React.FC<FooterBarProps> = ({
         role='contentinfo'
         aria-label={_('Footer Bar')}
         className={containerClasses}
-        dir={viewSettings?.rtl ? 'rtl' : 'ltr'}
         onFocus={() =>
           !appService?.isMobile && !isWindowFocusRestore() && setHoveredBookKey(bookKey)
         }
         onMouseLeave={() => window.innerWidth >= 640 && setHoveredBookKey('')}
       >
-        <MobileFooterBar {...commonProps} />
-        <DesktopFooterBar {...commonProps} />
+        {showTools && (
+          <>
+            <MobileFooterBar {...commonProps} />
+            <DesktopFooterBar {...commonProps} />
+          </>
+        )}
       </div>
       {isVisible && needHorizontalScroll && (
-        <div className='bg-base-100 pointer-events-none absolute bottom-0 left-0 hidden h-[17px] w-full sm:block' />
+        <div className='bg-base-100 pointer-events-none absolute bottom-0 start-0 hidden h-[17px] w-full sm:block' />
       )}
 
       <TTSControl bookKey={bookKey} gridInsets={gridInsets} />

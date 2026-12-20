@@ -16,7 +16,7 @@ const loadLibraryBooksMock = vi.fn(
   async (
     _fs: unknown,
     generateCoverImageUrl: (book: Record<string, unknown>) => Promise<string>,
-  ) => {
+  ): Promise<Record<string, unknown>[]> => {
     const book = {
       hash: '0123456789abcdef0123456789abcdef',
       format: 'EPUB',
@@ -68,7 +68,9 @@ vi.mock('@/services/libraryService', () => ({
 
 vi.mock('@/store/libraryStore', () => ({
   useLibraryStore: {
-    getState: () => ({ setBookCoverThumbnail: setBookCoverThumbnailMock }),
+    getState: () => ({
+      setBookCoverThumbnail: setBookCoverThumbnailMock,
+    }),
   },
 }));
 
@@ -149,6 +151,35 @@ describe('NativeAppService view transition capabilities', () => {
   });
 });
 
+describe('NativeAppService on a single-window runtime', () => {
+  // Readest Lite draws one window and cannot open another: books open in it and closing
+  // the last one returns to the library, as on mobile, while its window bar stays.
+  test('opens no windows when the runtime says it has only one', async () => {
+    expect((await loadServiceWithOS('linux')).hasWindow).toBe(true);
+    window.__READEST_SINGLE_WINDOW = true;
+    try {
+      const service = await loadServiceWithOS('linux');
+      expect(service.hasWindow).toBe(false);
+      expect(service.hasWindowBar).toBe(true);
+    } finally {
+      delete window.__READEST_SINGLE_WINDOW;
+    }
+  });
+});
+
+describe('NativeAppService on a runtime without a browser', () => {
+  // Readest Lite on a Kindle has no browser to open a link or a provider's sign-in page in.
+  test('says no browser when the runtime has none', async () => {
+    expect((await loadServiceWithOS('linux')).isBrowserSupported).toBe(true);
+    window.__READEST_NO_BROWSER = true;
+    try {
+      expect((await loadServiceWithOS('linux')).isBrowserSupported).toBe(false);
+    } finally {
+      delete window.__READEST_NO_BROWSER;
+    }
+  });
+});
+
 describe('NativeAppService cover optimization', () => {
   test('keeps original covers and only queues a visible cover on demand', async () => {
     let finishOptimization = () => {};
@@ -216,6 +247,24 @@ describe('NativeAppService cover optimization', () => {
       invokeMock.mockResolvedValue(undefined);
     }
   }, 15_000);
+
+  test("names each cover's cached thumbnail without listing the cache (#8223)", async () => {
+    const hash = '0123456789abcdef0123456789abcdef';
+    const thumbnailDir = '/tmp/app-cache/cover-thumbnails/v1';
+    invokeMock.mockClear();
+    const service = await loadServiceWithOS('windows');
+    service.localBooksDir = '/tmp/books';
+
+    const [book] = await service.loadLibraryBooks();
+
+    expect(service.getCoverThumbnailUrl(book!)).toBe(`asset://${thumbnailDir}/${hash}-legacy.jpg`);
+    expect(service.getCoverThumbnailUrl({ ...book!, coverHash: 'b'.repeat(32) })).toBe(
+      `asset://${thumbnailDir}/${hash}-${'b'.repeat(32)}.jpg`,
+    );
+    expect(service.getCoverThumbnailUrl({ ...book!, coverImageUrl: null })).toBeNull();
+    // Startup cost doesn't grow with the library: nothing lists the cache.
+    expect(invokeMock).not.toHaveBeenCalledWith('read_dir', expect.anything());
+  });
 
   test('microbatches distinct covers and retries after an interrupted IPC submission', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});

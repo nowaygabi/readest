@@ -24,11 +24,14 @@ vi.mock('@/context/EnvContext', () => ({ useEnv: () => ({ appService: { isMobile
 vi.mock('@/store/readerStore', () => {
   const view = {
     renderer: { page: 1, getContents: () => [] },
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
     getSectionFractions: () => [0, 0.25, 0.5, 1],
     goToFraction,
     goTo,
   };
   const state = {
+    viewStates: {},
     hoveredBookKey: 'book-1',
     setHoveredBookKey: vi.fn(),
     bottomBarTab: '',
@@ -38,7 +41,9 @@ vi.mock('@/store/readerStore', () => {
     getProgress: () => null,
     getViewSettings: () => viewSettings,
   };
-  return { useReaderStore: () => state };
+  return {
+    useReaderStore: (select?: (s: typeof state) => unknown) => (select ? select(state) : state),
+  };
 });
 // Three chapters of 3000, 3000 and 6000 bytes.
 const bookData = vi.hoisted(() => ({
@@ -52,19 +57,19 @@ vi.mock('@/store/bookDataStore', () => ({
     getBookData: () => bookData,
   })),
 }));
-vi.mock('@/store/sidebarStore', () => ({
-  useSidebarStore: () => ({
-    isSideBarVisible: false,
-    isSideBarPinned: false,
-    setSideBarVisible: vi.fn(),
-  }),
-}));
-vi.mock('@/store/deviceStore', () => ({
-  useDeviceControlStore: () => ({
-    acquireBackKeyInterception: vi.fn(),
-    releaseBackKeyInterception: vi.fn(),
-  }),
-}));
+vi.mock('@/store/sidebarStore', () => {
+  const state = { isSideBarVisible: false, isSideBarPinned: false, setSideBarVisible: vi.fn() };
+  return {
+    useSidebarStore: (select?: (s: typeof state) => unknown) => (select ? select(state) : state),
+  };
+});
+vi.mock('@/store/deviceStore', () => {
+  const state = { acquireBackKeyInterception: vi.fn(), releaseBackKeyInterception: vi.fn() };
+  return {
+    useDeviceControlStore: (select?: (s: typeof state) => unknown) =>
+      select ? select(state) : state,
+  };
+});
 vi.mock('@/store/themeStore', () => ({
   useThemeStore: (select: (s: { isIPhoneDuo: boolean }) => unknown) =>
     select({ isIPhoneDuo: false }),
@@ -134,7 +139,7 @@ describe('FooterBar progress slider with Stable Page Numbers off', () => {
     expect(goToFraction).not.toHaveBeenCalled();
     expect(goTo).toHaveBeenCalledOnce();
     expect(goTo.mock.calls[0]![0].fraction).toBeCloseTo(0.5 + (1 / 3) * 0.5);
-    expect(goTo.mock.calls[0]![1]).toEqual({ step: true });
+    expect(goTo.mock.calls[0]![1]).toEqual({ step: 'slider' });
   });
 
   it('keeps the byte-grid slider with Stable Page Numbers on', () => {
@@ -144,6 +149,6 @@ describe('FooterBar progress slider with Stable Page Numbers off', () => {
     expect(footer.fraction).toBe(5 / 9);
     footer.handlers!.onProgressChange(75);
     act(() => vi.advanceTimersByTime(200));
-    expect(goTo).toHaveBeenCalledWith({ fraction: 0.75 }, { step: true });
+    expect(goTo).toHaveBeenCalledWith({ fraction: 0.75 }, { step: 'slider' });
   });
 });

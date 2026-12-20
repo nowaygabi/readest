@@ -8,13 +8,17 @@ import { Insets } from '@/types/misc';
 import { useEnv } from '@/context/EnvContext';
 import { useThemeStore } from '@/store/themeStore';
 import { useReaderStore } from '@/store/readerStore';
+import { useBookViewState } from '@/app/reader/hooks/useBookViewState';
+import { useFirstPageShown } from '@/app/reader/hooks/useFirstPageShown';
 import { useBookData, useBookDataStore } from '@/store/bookDataStore';
 import { useSidebarStore } from '@/store/sidebarStore';
+import { useNotebookStore } from '@/store/notebookStore';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useSettingsStore } from '@/store/settingsStore';
 import { useTrafficLightStore } from '@/store/trafficLightStore';
 import { useTrafficLight } from '@/hooks/useTrafficLight';
 import { useResponsiveSize } from '@/hooks/useResponsiveSize';
+import { useAnnotationHovered } from '@/app/reader/hooks/useAnnotationHovered';
 import { useSpatialNavigation } from '@/app/reader/hooks/useSpatialNavigation';
 import { useWindowFocusRestore } from '@/app/reader/hooks/useWindowFocusRestore';
 import { getHighlightColorHex } from '../utils/annotatorUtil';
@@ -24,6 +28,7 @@ import { saveViewSettings } from '@/helpers/settings';
 import { getHeaderTriggerHeight, getHorizontalInsetStyle } from '@/utils/insets';
 import { getBookDataAttributes } from '@/utils/book';
 import { eventDispatcher } from '@/utils/event';
+import { getDirFromUILanguage } from '@/utils/rtl';
 import { isForcedMobileLayout } from '../utils/mobileLayout';
 import { HighlighterIcon } from '@/components/HighlighterIcon';
 import Button from '@/components/Button';
@@ -68,10 +73,24 @@ const HeaderBar: React.FC<HeaderBarProps> = ({
   const headerRef = useRef<HTMLDivElement>(null);
   const { isTrafficLightVisible } = useTrafficLight(headerRef);
   const { trafficLightInFullscreen, setTrafficLightVisibility } = useTrafficLightStore();
-  const { bookKeys, hoveredBookKey } = useReaderStore();
+  // Selected, not whole stores: an opening book updates the reader store many times, and this
+  // re-renders with all its buttons. It follows its book's view state (its settings, the view).
+  const bookKeys = useReaderStore((s) => s.bookKeys);
+  const hoveredBookKey = useReaderStore((s) => s.hoveredBookKey);
+  const getView = useReaderStore((s) => s.getView);
+  const getViewSettings = useReaderStore((s) => s.getViewSettings);
+  const setHoveredBookKey = useReaderStore((s) => s.setHoveredBookKey);
+  useBookViewState(bookKey);
+  const firstPageShown = useFirstPageShown(bookKey);
   const { isDarkMode, systemUIVisible, statusBarHeight, isIPhoneDuo } = useThemeStore();
-  const { isSideBarVisible, getIsSideBarVisible } = useSidebarStore();
-  const { getView, getViewSettings, setHoveredBookKey } = useReaderStore();
+  const isSideBarVisible = useSidebarStore((s) => s.isSideBarVisible);
+  const getIsSideBarVisible = useSidebarStore((s) => s.getIsSideBarVisible);
+  const isNotebookVisible = useNotebookStore((s) => s.isNotebookVisible);
+  const getIsNotebookVisible = useNotebookStore((s) => s.getIsNotebookVisible);
+  // macOS draws the traffic lights at the window's top left, over the panel
+  // on that edge: the sidebar, or the notebook in an RTL UI.
+  const uiRtl = getDirFromUILanguage() === 'rtl';
+  const isTopLeftPanelVisible = uiRtl ? isNotebookVisible : isSideBarVisible;
   const viewSettings = getViewSettings(bookKey);
   const bookData = useBookData(bookKey);
   // Readest Cloud's per-book stamps. Includes the PUSH stamps so this agrees
@@ -97,8 +116,7 @@ const HeaderBar: React.FC<HeaderBarProps> = ({
   const view = getView(bookKey);
   const iconSize18 = useResponsiveSize(18);
 
-  const docs = view?.renderer.getContents() ?? [];
-  const pointerInDoc = docs.some(({ doc }) => doc?.body?.style.cursor === 'pointer');
+  const annotationHovered = useAnnotationHovered(view);
   const isWindowFocusRestore = useWindowFocusRestore();
 
   const enableAnnotationQuickActions = viewSettings?.enableAnnotationQuickActions;
@@ -138,7 +156,7 @@ const HeaderBar: React.FC<HeaderBarProps> = ({
     // asked for the buttons and hides them there (#6222). `getIsSideBarVisible`
     // is why an open sidebar masked this — it short-circuits the same hide.
     const timeout = setTimeout(() => {
-      if (!getIsSideBarVisible()) {
+      if (!(getDirFromUILanguage() === 'rtl' ? getIsNotebookVisible() : getIsSideBarVisible())) {
         setTrafficLightVisibility(false);
       }
     }, 100);
@@ -171,13 +189,17 @@ const HeaderBar: React.FC<HeaderBarProps> = ({
   const isHeaderCompact = headerWidth > 0 && headerWidth < 350;
   const insets = window.innerWidth < 640 ? screenInsets : gridInsets;
   const isHeaderVisible = hoveredBookKey === bookKey || isDropdownOpen;
+  // The hidden header builds its tools once the book's first page is on screen, so they don't
+  // hold the page back (or at once if shown before that). The bookmark toggler marks the page's
+  // bookmark and takes the bookmark shortcut, so it is there from the start.
+  const showTools = firstPageShown || isHeaderVisible;
   const isMobile = appService?.isMobile || window.innerWidth < 640;
   const forceMobileLayout = isForcedMobileLayout(appService?.isMobile, isIPhoneDuo);
   const triggerHeight = viewSettings ? getHeaderTriggerHeight(gridInsets.top, viewSettings) : 0;
 
   useSpatialNavigation(headerRef, isHeaderVisible);
   const trafficLightInHeader =
-    appService?.hasTrafficLight && !trafficLightInFullscreen && !isSideBarVisible && isTopLeft;
+    appService?.hasTrafficLight && !trafficLightInFullscreen && !isTopLeftPanelVisible && isTopLeft;
   const windowButtonVisible =
     appService?.hasWindowBar && !isTrafficLightVisible && !trafficLightInHeader;
 
@@ -211,7 +233,7 @@ const HeaderBar: React.FC<HeaderBarProps> = ({
         tabIndex={-1}
         className={clsx(
           'absolute top-0 z-10 w-full',
-          isMobile || pointerInDoc ? 'pointer-events-none' : 'pointer-events-auto',
+          isMobile || annotationHovered ? 'pointer-events-none' : 'pointer-events-auto',
         )}
         style={{ height: `${triggerHeight}px` }}
         onClick={() => setHoveredBookKey(bookKey)}
@@ -228,7 +250,8 @@ const HeaderBar: React.FC<HeaderBarProps> = ({
       <div
         className={clsx(
           'bg-base-100 absolute left-0 right-0 top-0 z-10',
-          appService?.hasRoundedWindow && 'rounded-window-top-right',
+          appService?.hasRoundedWindow &&
+            (uiRtl ? 'rounded-window-top-left' : 'rounded-window-top-right'),
           isHeaderVisible ? 'visible' : 'hidden',
         )}
         style={{
@@ -240,15 +263,21 @@ const HeaderBar: React.FC<HeaderBarProps> = ({
         role='banner'
         aria-label={_('Header Bar')}
         className={clsx(
-          `header-bar bg-base-100 absolute top-0 flex h-11 w-full items-center pr-4`,
+          `header-bar bg-base-100 absolute top-0 flex h-11 w-full items-center`,
           // The desktop wrapper has no z-index, so at z-10 the open menu ties
           // with the page chrome rendered later (the footer's tap strip) and
           // loses where they overlap (#7966).
           isDropdownOpen ? 'z-20' : 'z-10',
           `shadow-xs eink:border-b eink:border-base-content transition-[opacity,margin-top] duration-300`,
-          trafficLightInHeader ? 'pl-20' : isSideBarVisible ? 'ps-4' : 'ps-4 sm:ps-1.5',
-          appService?.hasRoundedWindow && 'rounded-window-top-right',
-          !isSideBarVisible && appService?.hasRoundedWindow && 'rounded-window-top-left',
+          // The traffic lights sit on the left: the header's start, or its end
+          // in an RTL UI.
+          trafficLightInHeader && !uiRtl ? 'pl-20' : isSideBarVisible ? 'ps-4' : 'ps-4 sm:ps-1.5',
+          trafficLightInHeader && uiRtl ? 'pl-20' : 'pe-4',
+          appService?.hasRoundedWindow &&
+            (uiRtl ? 'rounded-window-top-left' : 'rounded-window-top-right'),
+          !isSideBarVisible &&
+            appService?.hasRoundedWindow &&
+            (uiRtl ? 'rounded-window-top-right' : 'rounded-window-top-left'),
           isHoveredAnim && 'hover-bar-anim',
           isHeaderVisible ? 'pointer-events-auto visible' : 'pointer-events-none opacity-0',
           isDropdownOpen && 'header-bar-pinned',
@@ -285,23 +314,35 @@ const HeaderBar: React.FC<HeaderBarProps> = ({
                 it sits on desktop, so it is not mistaken for Go to Library
                 (#7292). Phones are hidden by `sm:`; iPhone Duo keeps the
                 phone bars, whose TOC tab opens this sidebar (#5634). */}
-            {!isSideBarVisible && !(forceMobileLayout && isIPhoneDuo) && (
+            {showTools && !isSideBarVisible && !(forceMobileLayout && isIPhoneDuo) && (
               <div className='hidden sm:flex'>
                 <SidebarToggler bookKey={bookKey} />
               </div>
             )}
-            <button
-              title={_('Go to Library')}
-              className='btn btn-ghost hidden h-8 min-h-8 w-8 p-0 sm:flex'
-              onClick={onGoToLibrary}
-            >
-              <VscLibrary size={iconSize18} className='fill-base-content' />
-            </button>
+            {showTools && (
+              <button
+                title={_('Go to Library')}
+                className='btn btn-ghost hidden h-8 min-h-8 w-8 p-0 sm:flex'
+                onClick={onGoToLibrary}
+              >
+                <VscLibrary size={iconSize18} className='fill-base-content' />
+              </button>
+            )}
             <BookmarkToggler bookKey={bookKey} />
-            <TranslationToggler bookKey={bookKey} />
-            <DuoBookModeToggler bookKey={bookKey} />
+            {showTools && <DuoBookModeToggler bookKey={bookKey} />}
+            {/* Last in the scroller, so it sits beside the Quick Action
+                button: the two instant tools stay together (#8044). */}
+            {showTools && viewSettings?.showInstantDrawButton && (
+              <Button
+                icon={<PiScribbleLoop size={iconSize18} />}
+                label={_('Instant {{action}}', { action: _('Draw') })}
+                onClick={() =>
+                  eventDispatcher.dispatch('handwriting', { action: 'toggle', bookKey })
+                }
+              />
+            )}
           </div>
-          {enableAnnotationQuickActions && (
+          {showTools && enableAnnotationQuickActions && (
             <Dropdown
               label={
                 annotationQuickAction
@@ -339,71 +380,71 @@ const HeaderBar: React.FC<HeaderBarProps> = ({
           )}
         </div>
 
-        <div
-          role='contentinfo'
-          aria-label={_('Title') + ' - ' + bookTitle}
-          className={clsx(
-            'header-title z-15 bg-base-100 pointer-events-none hidden flex-1 items-center justify-center sm:flex',
-            !windowButtonVisible && 'absolute inset-0',
-            isHeaderCompact && 'hidden!',
-          )}
-          {...getBookDataAttributes(bookTitle, bookData?.book?.metadata)}
-        >
-          <div
-            aria-hidden='true'
-            className={clsx(
-              'line-clamp-1 text-center text-xs font-semibold',
-              !windowButtonVisible && 'max-w-[50%]',
-            )}
-          >
-            {bookTitle}
-          </div>
-        </div>
+        {showTools && (
+          <>
+            <div
+              role='contentinfo'
+              aria-label={_('Title') + ' - ' + bookTitle}
+              className={clsx(
+                'header-title z-15 bg-base-100 pointer-events-none hidden flex-1 items-center justify-center sm:flex',
+                !windowButtonVisible && 'absolute inset-0',
+                isHeaderCompact && 'hidden!',
+              )}
+              {...getBookDataAttributes(bookTitle, bookData?.book?.metadata)}
+            >
+              <div
+                aria-hidden='true'
+                className={clsx(
+                  'line-clamp-1 text-center text-xs font-semibold',
+                  !windowButtonVisible && 'max-w-[50%]',
+                )}
+              >
+                {bookTitle}
+              </div>
+            </div>
 
-        <div className='header-tools-end bg-base-100 z-20 ms-auto flex h-full min-w-max items-center gap-x-4 ps-2 max-[350px]:gap-x-2'>
-          <Button
-            icon={<PiScribbleLoop size={iconSize18} />}
-            label={_('Instant {{action}}', { action: _('Draw') })}
-            onClick={() => eventDispatcher.dispatch('handwriting', { action: 'toggle', bookKey })}
-          />
-          <NotebookToggler bookKey={bookKey} />
-          <Dropdown
-            label={_('View Options')}
-            containerClassName='h-8'
-            className='exclude-title-bar-mousedown dropdown-bottom dropdown-end'
-            buttonClassName='btn btn-ghost h-8 min-h-8 w-8 p-0 mt-0'
-            toggleButton={<MdOutlineMenu />}
-            onToggle={handleToggleDropdown}
-          >
-            <ViewMenu
-              bookKey={bookKey}
-              onShowMetaHashDialog={() => setIsMetaHashDialogOpen(true)}
-            />
-          </Dropdown>
-          {isMetaHashDialogOpen && (
-            <ModalPortal showOverlay={false}>
-              <SyncInfoDialog
-                isOpen={isMetaHashDialogOpen}
-                bookKey={bookKey}
-                metadata={bookData?.bookDoc?.metadata ?? bookData?.book?.metadata}
-                storedMetaHash={bookData?.book?.metaHash}
-                nativeLastSyncedAt={nativeLastSyncedAt}
-                onClose={() => setIsMetaHashDialogOpen(false)}
+            <div className='header-tools-end bg-base-100 z-20 ms-auto flex h-full min-w-max items-center gap-x-4 ps-2 max-[350px]:gap-x-2'>
+              <TranslationToggler bookKey={bookKey} />
+              <NotebookToggler bookKey={bookKey} />
+              <Dropdown
+                label={_('View Options')}
+                containerClassName='h-8'
+                className='exclude-title-bar-mousedown dropdown-bottom dropdown-end'
+                buttonClassName='btn btn-ghost h-8 min-h-8 w-8 p-0 mt-0'
+                toggleButton={<MdOutlineMenu />}
+                onToggle={handleToggleDropdown}
+              >
+                <ViewMenu
+                  bookKey={bookKey}
+                  onShowMetaHashDialog={() => setIsMetaHashDialogOpen(true)}
+                />
+              </Dropdown>
+              {isMetaHashDialogOpen && (
+                <ModalPortal showOverlay={false}>
+                  <SyncInfoDialog
+                    isOpen={isMetaHashDialogOpen}
+                    bookKey={bookKey}
+                    metadata={bookData?.bookDoc?.metadata ?? bookData?.book?.metadata}
+                    storedMetaHash={bookData?.book?.metaHash}
+                    nativeLastSyncedAt={nativeLastSyncedAt}
+                    onClose={() => setIsMetaHashDialogOpen(false)}
+                  />
+                </ModalPortal>
+              )}
+              <WindowButtons
+                className='window-buttons flex items-center'
+                headerRef={headerRef}
+                showMinimize={bookKeys.length == 1 && windowButtonVisible}
+                showMaximize={bookKeys.length == 1 && windowButtonVisible}
+                closeButtonLabel={_('Close Book')}
+                onClose={() => {
+                  setHoveredBookKey(null);
+                  onCloseBook(bookKey);
+                }}
               />
-            </ModalPortal>
-          )}
-          <WindowButtons
-            className='window-buttons flex items-center'
-            headerRef={headerRef}
-            showMinimize={bookKeys.length == 1 && windowButtonVisible}
-            showMaximize={bookKeys.length == 1 && windowButtonVisible}
-            closeButtonLabel={_('Close Book')}
-            onClose={() => {
-              setHoveredBookKey(null);
-              onCloseBook(bookKey);
-            }}
-          />
-        </div>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );
