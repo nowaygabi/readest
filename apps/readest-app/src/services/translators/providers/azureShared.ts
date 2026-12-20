@@ -14,6 +14,7 @@ export const BING_ORIGIN = 'https://www.bing.com';
 export const BING_TRANSLATOR_URL = `${BING_ORIGIN}/translator`;
 export const BING_TRANSLATE_PATH = '/ttranslatev3';
 export const BING_TRANSLATE_URL = `${BING_ORIGIN}${BING_TRANSLATE_PATH}`;
+// Regression guard: keep this Chrome UA aligned with the translator test.
 // Chrome, not Edge: Bing answers the translate call with a 403 when the
 // User-Agent says Edge but no sec-ch-ua header comes with it (#9057).
 export const BING_USER_AGENT =
