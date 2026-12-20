@@ -1,10 +1,10 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import dynamic from 'next/dynamic';
 import { RiDeleteBinLine } from 'react-icons/ri';
 
 import * as CFI from 'foliate-js/epubcfi.js';
 import { useEnv } from '@/context/EnvContext';
 import { useAuth } from '@/context/AuthContext';
-import { isCustomTranslatorAllowed } from '@/utils/access';
 import {
   BookNote,
   BooknoteGroup,
@@ -32,9 +32,10 @@ import {
   isSystemDictionarySupported,
 } from '@/services/dictionaries/systemDictionary';
 import { buildSelectionContext } from '@/services/dictionaries/contextDictionary';
-import { getContextTranslator } from '@/services/dictionaries/providers/contextProvider';
+import { isAIAvailable } from '@/services/dictionaries/providers/contextProvider';
 import type { DictionarySelectionContext } from '@/services/dictionaries/types';
-import { setXRayLookup, useXRayStore } from '@/services/xray/xrayService';
+import { resolveTargetLang } from '@/services/translators/utils';
+import { isXRayAvailable, setXRayLookup, useXRayStore } from '@/services/xray/xrayService';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useResponsiveSize } from '@/hooks/useResponsiveSize';
 import { useDeviceControlStore } from '@/store/deviceStore';
@@ -46,11 +47,14 @@ import { useNotesSync } from '../../hooks/useNotesSync';
 import { useReadwiseSync } from '../../hooks/useReadwiseSync';
 import { useHardcoverSync } from '../../hooks/useHardcoverSync';
 import { usePageboundSync } from '../../hooks/usePageboundSync';
+import { useNeoDBSync } from '../../hooks/useNeoDBSync';
 import { useNotionSync } from '../../hooks/useNotionSync';
 import { useObsidianSync } from '../../hooks/useObsidianSync';
 import { useTextSelector } from '../../hooks/useTextSelector';
 import { useXRayAutoUpdate } from '../../hooks/useXRayAutoUpdate';
+import { useXRayNames } from '../../hooks/useXRayNames';
 import { useSaveBooknoteNoteText } from '../../hooks/useSaveBooknoteNoteText';
+import KOSyncConflictResolver from '../KOSyncResolver';
 import { placeToolbar, Point, Position, Rect, TextSelection } from '@/utils/sel';
 import {
   getPopupPosition,
@@ -61,6 +65,7 @@ import {
   getRenderedRunsFromRange,
 } from '@/utils/sel';
 import { getPopupBounds, offsetPosition } from '@/utils/insets';
+import { getTTSMiniPlayerClearance } from '../../utils/ttsMiniPlayerPosition';
 import { eventDispatcher } from '@/utils/event';
 import { findTocItemBS } from '@/services/nav';
 import { throttle } from '@/utils/throttle';
@@ -82,6 +87,8 @@ import { DEFAULT_NOTE_EXPORT_CONFIG } from '@/services/constants';
 import { canShareText, shareSelectedText } from '@/utils/share';
 import {
   getToolbarToolTypes,
+  getToolbarGroupStarts,
+  getToolbarGrid,
   shouldShowHighlightOptions,
   supportsProofread,
 } from '@/utils/annotationToolbar';
@@ -123,7 +130,6 @@ import TranslatorPopup from './TranslatorPopup';
 import useShortcuts from '@/hooks/useShortcuts';
 import ProofreadPopup from './ProofreadPopup';
 import { setProofreadRulesVisibility } from '@/app/reader/components/ProofreadRules';
-import ExportMarkdownDialog from './ExportMarkdownDialog';
 import Dialog from '@/components/Dialog';
 import { getQRCodeDataUrl } from '@/components/settings/integrations/QRCode';
 import QuoteCardDialog from './QuoteCardDialog';
@@ -153,6 +159,9 @@ import {
 } from '@/utils/readera';
 import { convertReadEraDocToBookNotes } from '@/services/annotation/providers/readera';
 
+// Loaded when it opens: it brings the export templates (nunjucks) and the Notion client with it.
+const ExportMarkdownDialog = dynamic(() => import('./ExportMarkdownDialog'), { ssr: false });
+
 const ZERO_INSETS: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
 
 const isSameRange = (a: Range, b: Range) =>
@@ -162,8 +171,9 @@ const isSameRange = (a: Range, b: Range) =>
   a.endOffset === b.endOffset;
 
 // A page turn writes the book's progress and location. What follows them, drawing the shown page's
-// annotations, the BookOrbit and Grimmory notes passes and the Hardcover and Pagebound position
-// pushes, lives here, so a turn re-renders this and not the annotator with its popups and toolbars.
+// annotations, the BookOrbit and Grimmory notes passes and the Hardcover, Pagebound and NeoDB
+// position pushes, lives here, so a turn re-renders this and not the annotator with its popups and
+// toolbars. It also asks before a Hardcover pull moves the reader.
 const PositionFollowers: React.FC<{
   bookKey: string;
   annotationIndex: AnnotationIndex;
@@ -172,10 +182,12 @@ const PositionFollowers: React.FC<{
   const getView = useReaderStore((s) => s.getView);
   const progress = useBookProgress(bookKey);
   useXRayAutoUpdate(bookKey, progress?.location);
+  useXRayNames(bookKey, getView(bookKey), progress?.location, contentEpoch);
   useBookOrbitNotesSync(bookKey);
   useGrimmoryNotesSync(bookKey);
-  useHardcoverSync(bookKey);
+  const { pullPrompt, resolvePull } = useHardcoverSync(bookKey);
   usePageboundSync(bookKey);
+  useNeoDBSync(bookKey);
 
   useEffect(() => {
     if (!progress) return;
@@ -211,7 +223,14 @@ const PositionFollowers: React.FC<{
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [progress, annotationIndex, contentEpoch]);
 
-  return null;
+  return pullPrompt ? (
+    <KOSyncConflictResolver
+      details={pullPrompt}
+      onResolveWithLocal={() => resolvePull(false)}
+      onResolveWithRemote={() => resolvePull(true)}
+      onClose={() => resolvePull(false)}
+    />
+  ) : null;
 };
 
 // Below `sm` (or short landscape) the note editor and the dictionary are bottom
@@ -266,6 +285,21 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
   const bookData = getBookData(bookKey)!;
   const view = getView(bookKey);
   const viewSettings = getViewSettings(bookKey)!;
+  const ttsEnabled = useReaderStore((s) => !!s.viewStates?.[bookKey]?.ttsEnabled);
+  // While Read Aloud runs, the popups stay above the band the minimal player
+  // keeps clear, as the page text does: drawn over the player, they took the
+  // taps meant for its Pause button (#8829).
+  // Read on every render: the settings writer changes viewSettings in place.
+  const miniPlayerClearance = ttsEnabled
+    ? getTTSMiniPlayerClearance(viewSettings, gridInsets.bottom * 0.33)
+    : 0;
+  const popupInsets = useMemo(
+    () =>
+      miniPlayerClearance > gridInsets.bottom
+        ? { ...gridInsets, bottom: miniPlayerClearance }
+        : gridInsets,
+    [gridInsets, miniPlayerClearance],
+  );
   const primaryLang = bookData.book?.primaryLanguage || 'en';
 
   const containerRef = React.useRef<HTMLDivElement>(null);
@@ -359,6 +393,8 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
   // selection-change effect opens the dictionary popup instead of the
   // annotation toolbar. Cleared as soon as it's consumed.
   const pendingWordLensDictRef = useRef(false);
+  // Set by a tap on a name the X-Ray underlines (#8015).
+  const pendingXRayNameRef = useRef(false);
 
   // The lookup surfaces read the selection they were opened on, but it can be
   // cleared without the dismiss that closes them: the instant highlight quick
@@ -376,7 +412,16 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
   const popupPadding = useResponsiveSize(10);
   const trianglePadding = popupPadding * 2 + 6;
   const maxWidth = window.innerWidth - 2 * popupPadding;
-  const maxHeight = window.innerHeight - 2 * popupPadding;
+  // While the Read Aloud band is kept clear, a popup gets only the room above
+  // it in the book cell: sized to the window, a tall one was pushed past the
+  // cell's top edge (a phone in landscape, the lower of two stacked books).
+  const bandCell =
+    miniPlayerClearance > gridInsets.bottom
+      ? document.querySelector(`#gridcell-${bookKey}`)?.getBoundingClientRect()
+      : undefined;
+  const maxHeight =
+    (bandCell ? bandCell.height - gridInsets.top - miniPlayerClearance : window.innerHeight) -
+    2 * popupPadding;
   const dictPopupWidth = Math.min(480, maxWidth);
   // Tall enough to fit a header + 2-3 expanded cards comfortably. The popup
   // shows all enabled providers stacked (no tabs) so it needs more vertical
@@ -386,6 +431,19 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
   const transPopupHeight = Math.min(265, maxHeight);
   const proofreadPopupWidth = Math.min(440, maxWidth);
   const proofreadPopupHeight = Math.min(200, maxHeight);
+  // The translator and proofread popups grow with their content from where
+  // they are placed, down to the room Popup measures from the triangle to the
+  // window's bottom, so they kept growing over the player (#8844). End that
+  // room at the band; the points are in cell coordinates, so the inset also
+  // takes away the window outside the cell.
+  const growingPopupInsets = bandCell
+    ? {
+        top: 0,
+        right: 0,
+        bottom: window.innerHeight - bandCell.height + miniPlayerClearance,
+        left: 0,
+      }
+    : undefined;
   const canShare = canShareText(appService);
   // For the ✓ (global) toggle in HighlightOptions: figure out whether
   // the booknote anchored at the current selection is currently global,
@@ -405,7 +463,13 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
   const globalToggleActive = !!currentAnnotation?.global;
   const annotPopupMaxWidth = Math.min(useResponsiveSize(300), maxWidth);
   const annotPopupToolSize = useResponsiveSize(44);
+  const annotPopupSeparatorSize = useResponsiveSize(12);
   const toolbarToolTypes = getToolbarToolTypes(
+    viewSettings.annotationToolbarItems,
+    canShare,
+    isSystemDictionarySupported(),
+  );
+  const toolbarGroupStarts = getToolbarGroupStarts(
     viewSettings.annotationToolbarItems,
     canShare,
     isSystemDictionarySupported(),
@@ -421,17 +485,25 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
       (globalToggleAvailable ? 30 + highlightOptionsGap : 0),
   );
   const highlightOptionsAvailable = shouldShowHighlightOptions(toolbarToolTypes, selection ?? null);
-  const annotPopupWidth =
-    annotationNotes.length > 0 || noteEditorTarget
-      ? annotPopupMaxWidth
-      : Math.min(
-          Math.max(
-            Math.max(toolbarToolTypes.length, 1) * annotPopupToolSize,
-            highlightOptionsAvailable ? highlightOptionsMinWidth : 0,
-          ),
-          annotPopupMaxWidth,
-        );
-  const annotPopupHeight = useResponsiveSize(44);
+  const showsNotes = annotationNotes.length > 0 || !!noteEditorTarget;
+  // The tools that don't fit wrap onto more rows (#8013).
+  const toolbarGrid = showsNotes
+    ? { rows: 1, columns: 0 }
+    : getToolbarGrid(toolbarToolTypes.length, annotPopupMaxWidth);
+  // One row gives each separator a slot of its own; wrapped rows draw it on
+  // the grid line between two tools.
+  const toolbarSeparatorsWidth =
+    toolbarGrid.rows > 1 ? 0 : toolbarGroupStarts.size * annotPopupSeparatorSize;
+  const annotPopupWidth = showsNotes
+    ? annotPopupMaxWidth
+    : Math.min(
+        Math.max(
+          Math.max(toolbarGrid.columns, 1) * annotPopupToolSize + toolbarSeparatorsWidth,
+          highlightOptionsAvailable ? highlightOptionsMinWidth : 0,
+        ),
+        annotPopupMaxWidth,
+      );
+  const annotPopupHeight = useResponsiveSize(44) * toolbarGrid.rows;
   // The style/color strip that rides on the toolbar's far side, with its gap.
   const highlightOptionsBlock = useResponsiveSize(28 + 16);
   // Set while the toolbar shares its side with the footnote popup because the
@@ -455,6 +527,11 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
     setToolbarBlock(shared ? { dir: position.dir, size } : null);
     return position;
   };
+  // A toolbar opening downward carries its style/color strip below it: clamp
+  // the two together, or the strip hangs past the bounds onto whatever they
+  // keep clear, such as the Read Aloud player (#8829).
+  const getAnnotPopupBlock = (dir: Position['dir']) =>
+    annotPopupHeight + (highlightOptionsAvailable && dir === 'down' ? highlightOptionsBlock : 0);
   const androidSelectionHandlerHeight = 0;
 
   // The keyboard a popup's text field raises can shorten the window, and the
@@ -493,13 +570,13 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
     // cutout or iPhone Duo's status strip can otherwise sit under a popup,
     // #6307, #7389). The points come back relative to that region; they are
     // shifted to cell coordinates below.
-    const { rect, origin } = getPopupBounds(gridFrame.getBoundingClientRect(), gridInsets);
+    const { rect, origin } = getPopupBounds(gridFrame.getBoundingClientRect(), popupInsets);
     const triangPos = getToolbarPosition(selection, rect);
     const annotPopupPos = getPopupPosition(
       triangPos,
       rect,
       viewSettings.vertical ? annotPopupHeight : annotPopupWidth,
-      viewSettings.vertical ? annotPopupWidth : annotPopupHeight,
+      viewSettings.vertical ? annotPopupWidth : getAnnotPopupBlock(triangPos.dir),
       popupPadding,
     );
     if (annotPopupPos.dir === 'down' && osPlatform === 'android') {
@@ -538,7 +615,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
   }, [
     selection,
     bookKey,
-    gridInsets,
+    popupInsets,
     viewSettings.vertical,
     annotPopupWidth,
     annotPopupHeight,
@@ -602,7 +679,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
           bookKey,
           bookTitle: bookData.book?.title,
           bookAuthor: bookData.book?.author,
-          targetLang: viewSettings.translateTargetLang,
+          targetLang: resolveTargetLang(viewSettings.translateTargetLang, bookData.book),
         }
       : undefined;
   const dictionarySelection = useMemo(
@@ -634,7 +711,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
 
   const getAnnotationText = useCallback(
     async (range: Range) => {
-      transformCtx['content'] = getTextFromRange(range, ['rt']);
+      transformCtx['content'] = getTextFromRange(range, ['rt', 'rp', 'rtc']);
       return await transformContent(transformCtx);
     },
     [primaryLang, transformCtx],
@@ -651,7 +728,9 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
       setSelection(null);
       setShowAnnotPopup(false);
       setShowAnnotationNotes(false);
-      setAnnotationNotes([]);
+      // the same empty array when already empty: every page turn calls this, and with no popup
+      // open nothing here may change, or the Annotator re-renders with all its popups
+      setAnnotationNotes((notes) => (notes.length ? [] : notes));
       setShowDictionaryPopup(false);
       setShowDeepLPopup(false);
       setShowProofreadPopup(false);
@@ -681,6 +760,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
     handlePointerUp,
     handleDoubleClick,
     handleSelectionchange,
+    handleSelectionHandleDrag,
     handleRendererRelocate,
     handleShowPopup,
     handleUpToPopup,
@@ -746,6 +826,8 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
         quickAction?: boolean;
         /** A tap on a Word Lens hint in the popup: look the word up (#7691). */
         wordLens?: boolean;
+        /** A tap on a name the X-Ray underlines in the popup: open its X-Ray (#8227). */
+        xray?: boolean;
         /** The footnote popup itself closed, not just its selection (#7727). */
         closed?: boolean;
       };
@@ -828,6 +910,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
         isTextSelected.current = true;
       }
       if (detail.wordLens) pendingWordLensDictRef.current = true;
+      if (detail.xray) pendingXRayNameRef.current = true;
       setSelection({
         key: bookKey,
         text,
@@ -895,9 +978,9 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
     const opts = { passive: false };
     detail.doc?.addEventListener('touchstart', () => handleTouchStart(), opts);
     detail.doc?.addEventListener('touchmove', handleTouchmove, opts);
-    // Bound to the section so a selectionchange deferred during the drag can
-    // be processed (and the popup shown once) when the gesture ends.
-    detail.doc?.addEventListener('touchend', handleTouchEnd.bind(null, doc, index));
+    // A selectionchange deferred during the drag is processed (and the popup
+    // shown once) when the gesture ends.
+    detail.doc?.addEventListener('touchend', () => handleTouchEnd());
     if (!appService?.isIOSApp && !appService?.isAndroidApp) {
       detail.doc?.addEventListener('touchcancel', () => handleTouchCancel());
     }
@@ -925,7 +1008,11 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
     detail.doc?.addEventListener('pointermove', handlePointerMove.bind(null, doc, index), opts);
     detail.doc?.addEventListener('pointercancel', handlePointerCancel.bind(null, doc, index));
     detail.doc?.addEventListener('pointerup', handlePointerUp.bind(null, doc, index));
-    detail.doc?.addEventListener('selectionchange', handleSelectionchange.bind(null, doc, index));
+    // A selection moving under a finger puts the toolbar away until the release
+    // publishes it (#8220).
+    detail.doc?.addEventListener('selectionchange', () => {
+      if (handleSelectionchange(doc, index)) setShowAnnotPopup(false);
+    });
 
     // Fixed-layout books used to wire their own `contextmenu` listener here that
     // forced the translator popup open, from back when PDFs had no annotation
@@ -1044,7 +1131,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
     }
   }, [isSideBarVisible, handleDismissPopup]);
 
-  const lastRelocateCfiRef = useRef<string | null>(null);
+  const lastRelocateStartRef = useRef<string | null>(null);
   const onRelocate = (event: Event) => {
     // A page turn or scroll moves the anchor out from under any open popup
     // (including the note popup), so dismiss instead of leaving it floating
@@ -1052,10 +1139,14 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
     // DPR snap adjustments after a tap) must not close a just-opened popup,
     // so only a real location change dismisses. Skip while a selection drag
     // is in flight so cross page auto turns keep their popup flow intact.
+    // The page is compared by where it starts: when the text reflows after
+    // the page is shown, the re-anchor that keeps the page moves only the
+    // end of its range (#8060).
     const detail = (event as CustomEvent).detail;
     const cfi: string | null = detail?.cfi ?? null;
-    const moved = lastRelocateCfiRef.current !== null && cfi !== lastRelocateCfiRef.current;
-    lastRelocateCfiRef.current = cfi;
+    const start = cfi ? CFI.collapse(cfi) : null;
+    const moved = lastRelocateStartRef.current !== null && start !== lastRelocateStartRef.current;
+    lastRelocateStartRef.current = start;
     if (!moved) return;
     if (isTextSelected.current || isInstantAnnotating.current) return;
     handleDismissPopup();
@@ -1069,6 +1160,18 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
     onRelocate,
     onRendererRelocate: handleRendererRelocate,
   });
+
+  // The reader mounts this once the book's first page is on screen (BooksGrid). The pages loaded by
+  // then, shown and preloaded, had their `load` and `create-overlay` before the listeners above:
+  // set them up now. Pages loaded later come through the events.
+  useEffect(() => {
+    for (const { doc, index } of view?.renderer?.getContents?.() ?? []) {
+      if (!doc) continue;
+      onLoad(new CustomEvent('load', { detail: { doc, index } }));
+      onCreateOverlay(new CustomEvent('create-overlay', { detail: { index } }));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view]);
 
   // Mobile native-touch handler (Android MainActivity / iOS touch observer).
   // Registered once per view by useRendererInputListeners; it
@@ -1097,7 +1200,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
         if (handleNativeTouchMove(ev.x, ev.y, doc)) setShowAnnotPopup(false);
       } else if (ev.type === 'touchend') {
         iosTouchActiveRef.current = false;
-        handleTouchEnd(doc, index);
+        handleTouchEnd();
         flushDeferredAction(deferredQuickActionRef.current);
       }
       return;
@@ -1126,6 +1229,18 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
     enableNativeTouch: !!(appService?.isAndroidApp || appService?.isIOSApp),
     listenToNativeTouchEvents,
   });
+
+  // Android: a drag of the WebView's own selection handles, which no touch
+  // event reports (#8220).
+  const handleSelectionHandleDragRef = useRef(handleSelectionHandleDrag);
+  handleSelectionHandleDragRef.current = handleSelectionHandleDrag;
+  useEffect(() => {
+    if (!appService?.isAndroidApp) return;
+    const onHandleDrag = (event: CustomEvent) =>
+      handleSelectionHandleDragRef.current(!!event.detail?.dragging);
+    eventDispatcher.on('native-selection-handle-drag', onHandleDrag);
+    return () => eventDispatcher.off('native-selection-handle-drag', onHandleDrag);
+  }, [appService?.isAndroidApp]);
 
   // A double-click / touch double-tap on a word selects that word and raises the
   // quick action (if one is configured) or the annotation toolbar — like a
@@ -1182,8 +1297,39 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
       });
     };
     eventDispatcher.on('wordlens-dictionary', handleWordLensDictionary);
+    // X-Ray: a tap on a name it underlines opens what it knows (#8015), over
+    // a selection of the name as a gloss tap makes one. A tap on a highlight
+    // or note opens that instead (#8241): foliate showed it for the same tap,
+    // from the overlay drawn there.
+    const handleXRayName = (event: CustomEvent) => {
+      const tap = event.detail as { bookKey: string; range: Range; x: number; y: number };
+      const { range } = tap;
+      if (tap.bookKey !== bookKey) return;
+      const view = getView(bookKey);
+      const doc = range.startContainer.ownerDocument;
+      const content = view?.renderer?.getContents().find((c) => c.doc === doc);
+      const index = content?.index;
+      if (index == null) return;
+      const overlayer = content?.overlayer as
+        | { hitTest: (point: { x: number; y: number }) => [value?: string] }
+        | undefined;
+      const [overlay] = overlayer?.hitTest(tap) ?? [];
+      const { booknotes = [] } = getConfig(bookKey) ?? {};
+      if (overlay && resolveAnnotationClick(overlay, booknotes)) return;
+      pendingXRayNameRef.current = true;
+      setSelection({
+        key: bookKey,
+        text: range.toString(),
+        range,
+        index,
+        cfi: view?.getCFI(index, range),
+        page: index + 1,
+      });
+    };
+    eventDispatcher.on('xray-name', handleXRayName);
     return () => {
       eventDispatcher.off('wordlens-dictionary', handleWordLensDictionary);
+      eventDispatcher.off('xray-name', handleXRayName);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bookKey]);
@@ -1431,6 +1577,17 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
             handleShowAnnotPopup();
           }
           break;
+        // The OS takes the word while the in-app dictionaries, which System
+        // Dictionary on in the list would lock, stay on (#8016). A platform
+        // without one, which the setting can sync to, keeps the toolbar. An
+        // Android with no dictionary app stays silent, as that row does.
+        case 'systemdictionary':
+          if (selection && isSingleLookupTerm(selection.text) && isSystemDictionarySupported()) {
+            handleSystemDictionary();
+          } else {
+            handleShowAnnotPopup();
+          }
+          break;
         case 'translate':
           handleTranslation();
           break;
@@ -1468,19 +1625,21 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
       // tap whose synthesized range yields an off-frame/zero position).
       const wantWordLensDict = pendingWordLensDictRef.current;
       pendingWordLensDictRef.current = false;
+      const wantXRayName = pendingXRayNameRef.current;
+      pendingXRayNameRef.current = false;
       const gridFrame = document.querySelector(`#gridcell-${bookKey}`);
       if (!gridFrame) return;
       // Clamp to the safe region, not the physical cell (the Dynamic Island, a
       // cutout or iPhone Duo's status strip can otherwise sit under a popup,
       // #6307, #7389). The points come back relative to that region; they are
       // shifted to cell coordinates below.
-      const { rect, origin } = getPopupBounds(gridFrame.getBoundingClientRect(), gridInsets);
+      const { rect, origin } = getPopupBounds(gridFrame.getBoundingClientRect(), popupInsets);
       const triangPos = getToolbarPosition(selection, rect);
       const annotPopupPos = getPopupPosition(
         triangPos,
         rect,
         viewSettings.vertical ? annotPopupHeight : annotPopupWidth,
-        viewSettings.vertical ? annotPopupWidth : annotPopupHeight,
+        viewSettings.vertical ? annotPopupWidth : getAnnotPopupBlock(triangPos.dir),
         popupPadding,
       );
       if (annotPopupPos.dir === 'down' && osPlatform === 'android') {
@@ -1531,6 +1690,8 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
         // as the selection-toolbar and instant-quick-action dictionary paths.
         // Shown in the Notebook, the tap needs nothing more from the word.
         if (handleDictionary()) handleDismissPopupAndSelection();
+      } else if (wantXRayName) {
+        if (handleXRay()) handleDismissPopupAndSelection();
       } else if (
         enableAnnotationQuickActions &&
         annotationQuickAction &&
@@ -1665,7 +1826,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
       id: existing?.id ?? uniqueId(),
       type: 'excerpt',
       cfi,
-      note: '',
+      note: existing?.note ?? '',
       text: selection.text,
       page: selection.page,
       createdAt: existing?.createdAt ?? now,
@@ -2201,17 +2362,21 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
   };
 
   // Looks the name up in the X-Ray alone: in its Notebook tab while that is on
-  // screen, else in the dictionary popup.
+  // screen, and then returns true, else in the dictionary popup. The tab gets
+  // a popup's lookup only on Pin, so it opens later on its full list (#8228).
   const handleXRay = () => {
-    if (!selection?.text) return;
-    setXRayLookup(selection.text);
-    if (useXRayStore.getState().isDocked) return;
+    if (!selection?.text) return false;
+    if (useXRayStore.getState().isDocked) {
+      setXRayLookup(selection.text);
+      return true;
+    }
     setShowAnnotPopup(false);
     void suppressNativeSelectionHandles();
     setDictionaryInSheet(isSheetViewport());
     setDictionaryContextOnly(false);
     setDictionaryXRayOnly(true);
     setShowDictionaryPopup(true);
+    return false;
   };
 
   // Pin to Notebook in the popup: the lookup moves into the Dictionary tab of a
@@ -2220,7 +2385,8 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
   // keepSelectionAfterLookup, as for its later lookups into the tab (#6454).
   const handlePinDictionary = (lookup: UseDictionaryResultsArgs) => {
     const tab = lookup.xrayOnly ? 'xray' : 'dictionary';
-    if (!lookup.xrayOnly) useDictionaryDockStore.getState().setLookup(lookup);
+    if (lookup.xrayOnly) setXRayLookup(lookup.word);
+    else useDictionaryDockStore.getState().setLookup(lookup);
     // The Notebook shows the book the sidebar is on.
     useSidebarStore.getState().setSideBarBookKey(bookKey);
     const { setNotebookActiveTab, setNotebookPin, setNotebookVisible } =
@@ -2748,7 +2914,9 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
 
     const config = getConfig(bookKey)!;
     const { booknotes: allNotes = [] } = config;
-    const booknotes = allNotes.filter((note) => note.type !== 'notebook' && !note.deletedAt);
+    const booknotes = allNotes.filter(
+      (note) => note.type !== 'notebook' && note.type !== 'form' && !note.deletedAt,
+    );
     if (booknotes.length === 0) {
       eventDispatcher.dispatch('toast', {
         type: 'info',
@@ -2933,15 +3101,15 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
           tooltipText: _(label),
           Icon,
           onClick: handleContextDictionary,
-          // Premium, like the Context Dictionary switch in Manage Dictionaries.
-          disabled: !isCustomTranslatorAllowed(token) || !getContextTranslator(),
+          // Like the Context Dictionary switch in Manage Dictionaries.
+          disabled: !isAIAvailable(token),
         };
       case 'xray':
         return {
           tooltipText: _(label),
           Icon,
           onClick: handleXRay,
-          disabled: !isCustomTranslatorAllowed(token) || !getContextTranslator(),
+          disabled: !isXRayAvailable(token),
         };
       case 'translate':
         return { tooltipText: _(label), Icon, onClick: handleTranslation };
@@ -2971,7 +3139,10 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
   };
 
   const toolButtons = toolbarToolTypes
-    .map(buildToolButton)
+    .map((type) => {
+      const button = buildToolButton(type);
+      return button && { ...button, separatorBefore: toolbarGroupStarts.has(type) };
+    })
     .filter((button): button is NonNullable<typeof button> => button !== null);
 
   // The lookup popups never deselect (handleDictionary / handleTranslation /
@@ -3002,6 +3173,9 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
         // later republish of it (handleHighlight stamps `annotated`) can't be
         // read as a fresh selection and re-open the lookup we just closed.
         setSelection({ ...selection, quickActionHandled: true });
+      } else {
+        handleDismissPopupAndSelection();
+        return;
       }
     }
     if (isTextSelected.current && toolButtons.length > 0) {
@@ -3050,8 +3224,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
                 word={selection?.text as string}
                 lang={bookData.bookDoc?.metadata.language as string}
                 selection={dictionarySelection}
-                // A name looked up in the X-Ray is not vocabulary.
-                capture={dictionaryXRayOnly ? undefined : dictionaryCapture}
+                capture={dictionaryCapture}
                 contextOnly={dictionaryContextOnly}
                 xrayOnly={dictionaryXRayOnly}
                 onDismiss={handleDismissPopupShowToolbar}
@@ -3068,7 +3241,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
               word={selection?.text as string}
               lang={bookData.bookDoc?.metadata.language as string}
               selection={dictionarySelection}
-              capture={dictionaryXRayOnly ? undefined : dictionaryCapture}
+              capture={dictionaryCapture}
               position={dictPopupPosition}
               trianglePosition={trianglePosition}
               popupWidth={dictPopupWidth}
@@ -3089,6 +3262,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
           trianglePosition={trianglePosition}
           popupWidth={transPopupWidth}
           popupHeight={transPopupHeight}
+          safeAreaInsets={growingPopupInsets}
           onDismiss={handleDismissPopupShowToolbar}
         />
       )}
@@ -3112,7 +3286,6 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
           noteEditorInPopup) && (
           <AnnotationPopup
             bookKey={bookKey}
-            dir={viewSettings.rtl ? 'rtl' : 'ltr'}
             isVertical={viewSettings.vertical}
             buttons={toolButtons}
             notes={annotationNotes}
@@ -3129,6 +3302,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
             selectedColor={selectedColor}
             popupWidth={annotPopupWidth}
             popupHeight={annotPopupHeight}
+            toolbarColumns={toolbarGrid.rows > 1 ? toolbarGrid.columns : undefined}
             globalToggleAvailable={globalToggleAvailable}
             globalToggleActive={globalToggleActive}
             onToggleGlobal={handleToggleGlobal}
@@ -3144,6 +3318,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
           trianglePosition={trianglePosition}
           popupWidth={proofreadPopupWidth}
           popupHeight={proofreadPopupHeight}
+          safeAreaInsets={growingPopupInsets}
           onDismiss={handleDismissPopupShowToolbar}
           onManage={() => {
             handleDismissPopupAndSelection();

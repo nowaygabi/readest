@@ -130,6 +130,7 @@ export class TTSSessionManager extends EventTarget {
     if (!session) return;
     const wasPlaying = session.controller.state === 'playing' || !session.controller.terminated;
     session.controller.detachView();
+    ttsMediaBridge.refreshPlaybackState(session.controller);
     this.#emitSessionChanged('detached');
     // Closing a book while it keeps talking inverts years of learned
     // behavior; announce it exactly once, ever.
@@ -369,8 +370,8 @@ export class TTSSessionManager extends EventTarget {
       void this.stopActive(reason);
     };
     this.#onHighlightMark = (e: Event) => {
-      const { cfi } = (e as CustomEvent<{ cfi: string }>).detail;
-      this.#statsRecorder?.onMark(cfi);
+      const { cfi, range } = (e as CustomEvent<{ cfi: string; range?: Range }>).detail;
+      this.#statsRecorder?.onMark(cfi, range);
       this.#persistLocation(cfi);
     };
     controller.addEventListener('tts-state-change', this.#onStateChange);

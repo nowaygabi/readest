@@ -279,6 +279,36 @@ describe('readerStore', () => {
       expect(saved.ttsLocation).toBe('cfi-2');
     });
 
+    test("saves Read Aloud's position without notifying the reader", () => {
+      const key = 'bookid-0';
+      const live = { sideBarTab: 'toc', ttsLocation: 'cfi-1' } as unknown as ViewSettings;
+      seedViewState(key, { viewSettings: live });
+      useBookDataStore.setState({
+        booksData: {
+          bookid: {
+            id: 'bookid',
+            book: null,
+            file: null,
+            config: { updatedAt: 0, viewSettings: { ...live, sideBarTab: 'annotations' } },
+            bookDoc: null,
+            isFixedLayout: false,
+          } as BookData,
+        },
+      });
+      const notified = vi.fn();
+      const unsubscribe = useReaderStore.subscribe(notified);
+
+      useReaderStore.getState().setTTSLocation(key, 'cfi-2');
+      unsubscribe();
+
+      expect(notified).not.toHaveBeenCalled();
+      expect(useReaderStore.getState().getViewSettings(key)!.ttsLocation).toBe('cfi-2');
+      const config = useBookDataStore.getState().booksData['bookid']!.config!;
+      expect(config.viewSettings!.ttsLocation).toBe('cfi-2');
+      expect(config.viewSettings!.sideBarTab).toBe('annotations');
+      expect(config.updatedAt).toBeGreaterThan(0);
+    });
+
     test('setViewSettings does nothing for empty key', () => {
       useReaderStore.getState().setViewSettings('', { fontSize: 16 } as unknown as ViewSettings);
       // Should not throw or create new state
@@ -317,6 +347,18 @@ describe('readerStore', () => {
       useReaderStore.getState().setIsLoading('book-1', false);
       expect(useReaderStore.getState().viewStates['book-1']!.loading).toBe(false);
     });
+
+    // The translation hook resets loading from its cleanup and timers, which
+    // run after the book was closed: a view state brought back then made the
+    // next open of the same book skip loading and show a blank reader.
+    test('does not bring back the view state of a closed book', () => {
+      seedViewState('book-1');
+      useReaderStore.getState().setBookKeys(['book-1']);
+      useReaderStore.getState().clearViewState('book-1');
+      useReaderStore.getState().setIsLoading('book-1', false);
+      expect(useReaderStore.getState().getViewState('book-1')).toBeNull();
+      expect(useReaderStore.getState().areBooksOpen(['book'])).toBe(false);
+    });
   });
 
   describe('setIsSyncing', () => {
@@ -354,6 +396,52 @@ describe('readerStore', () => {
         bottom: 0,
         left: 0,
       });
+    });
+  });
+
+  describe('setProgress', () => {
+    // foliate repeats each page turn's relocate once its scroll settles, with the same location.
+    test('a repeated location leaves the library and the book config unchanged', () => {
+      seedViewState('abc-1', { isPrimary: true });
+      useBookDataStore.setState({
+        booksData: {
+          abc: { id: 'abc', config: { updatedAt: 0 }, isFixedLayout: false } as unknown as BookData,
+        },
+      });
+      const book: { hash: string; readingStatus: string; progress?: [number, number] } = {
+        hash: 'abc',
+        readingStatus: 'reading',
+      };
+      const { getBookByHash, updateBookProgress } = useLibraryStore.getState();
+      vi.mocked(getBookByHash).mockImplementation(() => book as never);
+      vi.mocked(updateBookProgress).mockReset();
+      vi.mocked(updateBookProgress).mockImplementation((_hash, progress) => {
+        book.progress = progress;
+      });
+      const listener = vi.fn();
+      const unsubscribe = useBookDataStore.subscribe(listener);
+      const relocate = () =>
+        useReaderStore
+          .getState()
+          .setProgress(
+            'abc-1',
+            'epubcfi(/6/4!/2)',
+            {} as never,
+            undefined,
+            { current: 0, total: 3 } as never,
+            { current: 4, next: 5, total: 100 } as never,
+            {} as never,
+            {} as Range,
+            0.05,
+          );
+      relocate();
+      relocate();
+      expect(updateBookProgress).toHaveBeenCalledTimes(1);
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(useBookDataStore.getState().booksData['abc']!.config!.location).toBe(
+        'epubcfi(/6/4!/2)',
+      );
+      unsubscribe();
     });
   });
 

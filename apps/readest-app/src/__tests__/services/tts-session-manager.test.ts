@@ -9,6 +9,7 @@ vi.mock('@/services/tts/ttsMediaBridge', () => ({
   ttsMediaBridge: {
     bind: (...args: unknown[]) => bridgeBind(...args),
     unbind: () => bridgeUnbind(),
+    refreshPlaybackState: vi.fn(),
   },
   releaseUnblockAudio: () => releaseKeepAlive(),
   unblockAudio: vi.fn(),
@@ -80,8 +81,8 @@ class FakeController extends EventTarget {
     this.terminated = true;
     this.dispatchEvent(new CustomEvent('tts-session-ended', { detail: { reason } }));
   }
-  emitMark(cfi: string) {
-    this.dispatchEvent(new CustomEvent('tts-highlight-mark', { detail: { cfi } }));
+  emitMark(cfi: string, range?: Range) {
+    this.dispatchEvent(new CustomEvent('tts-highlight-mark', { detail: { cfi, range } }));
   }
 }
 
@@ -315,11 +316,12 @@ describe('TTSSessionManager', () => {
     expect(recorder.session.bookKey).toBe('hashA-r1');
 
     controller.emitState('playing');
-    controller.emitMark('epubcfi(/6/8!/4/4)');
+    const sentence = {} as Range;
+    controller.emitMark('epubcfi(/6/8!/4/4)', sentence);
     controller.emitState('paused');
 
     expect(recorder.onPlaybackState.mock.calls.flat()).toEqual(['playing', 'paused']);
-    expect(recorder.onMark).toHaveBeenCalledWith('epubcfi(/6/8!/4/4)');
+    expect(recorder.onMark).toHaveBeenCalledWith('epubcfi(/6/8!/4/4)', sentence);
   });
 
   test('exposes the relayed playback state for listeners that mount mid-session', () => {

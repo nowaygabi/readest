@@ -47,7 +47,8 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const cases = [
   { name: 'left to right', dir: 'ltr', writingMode: 'horizontal-tb', step: 1 },
   { name: 'right to left', dir: 'rtl', writingMode: 'horizontal-tb', step: -1 },
-  { name: 'vertical', dir: 'ltr', writingMode: 'vertical-rl', step: 1 },
+  // one column: a landscape spread lays vertical pages side by side instead
+  { name: 'vertical', dir: 'ltr', writingMode: 'vertical-rl', step: 1, columns: 1 },
 ];
 
 describe('Paginator page turn', () => {
@@ -58,8 +59,9 @@ describe('Paginator page turn', () => {
     await import('foliate-js/paginator.js');
   }, 30000);
 
-  const open = async (book: Book) => {
+  const open = async (book: Book, columns = 2) => {
     paginator = document.createElement('foliate-paginator') as Paginator;
+    paginator.setAttribute('max-column-count', String(columns));
     Object.assign(paginator.style, {
       width: '800px',
       height: '600px',
@@ -83,8 +85,8 @@ describe('Paginator page turn', () => {
     paginator?.remove();
   });
 
-  it.each(cases)('relocates once per turn ($name)', async ({ dir, writingMode }) => {
-    await open(makeBook(dir, writingMode));
+  it.each(cases)('relocates once per turn ($name)', async ({ dir, writingMode, columns }) => {
+    await open(makeBook(dir, writingMode), columns);
     await paginator.next();
     await wait(600);
     expect(relocates.map((d) => d.reason)).toEqual(['page']);
@@ -94,12 +96,29 @@ describe('Paginator page turn', () => {
     expect(relocates.map((d) => d.reason)).toEqual(['page', 'page']);
   });
 
-  it.each(cases)('still relocates on a scroll the paginator did not make ($name)', async ({
+  // The visible range, its CFI and the host's relocate handlers change nothing
+  // on the turned page: it is shown first, and next() resolves once it relocated.
+  it.each(cases)('shows the turned page before relocating ($name)', async ({
     dir,
     writingMode,
     step,
   }) => {
     await open(makeBook(dir, writingMode));
+    const before = paginator.containerPosition;
+    const turned = paginator.next();
+    expect(paginator.containerPosition).toBe(before + step * paginator.size);
+    expect(relocates).toEqual([]);
+    await turned;
+    expect(relocates.map((d) => d.reason)).toEqual(['page']);
+  });
+
+  it.each(cases)('still relocates on a scroll the paginator did not make ($name)', async ({
+    dir,
+    writingMode,
+    step,
+    columns,
+  }) => {
+    await open(makeBook(dir, writingMode), columns);
     await paginator.next();
     await wait(600);
     const container = paginator.shadowRoot!.getElementById('container')!;

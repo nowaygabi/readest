@@ -1,4 +1,5 @@
 import clsx from 'clsx';
+import dynamic from 'next/dynamic';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { Insets } from '@/types/misc';
@@ -12,6 +13,7 @@ import { useBookDataStore } from '@/store/bookDataStore';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useDrag } from '@/hooks/useDrag';
 import { getGridTemplate, getInsetEdges } from '@/utils/grid';
+import { getDirFromUILanguage } from '@/utils/rtl';
 import { getRendererLayout, isRendererSpread } from '@/utils/duo';
 import { useDuoPose } from '@/hooks/useDuoPose';
 import {
@@ -22,6 +24,7 @@ import {
 } from '@/utils/insets';
 import { tauriSetWindowTitle } from '@/utils/window';
 import { useContentInsets } from '../hooks/useContentInsets';
+import { useFirstPageShown } from '../hooks/useFirstPageShown';
 import { usePageOverflow } from '../hooks/usePageOverflow';
 import {
   type BottomCornerRadii,
@@ -29,24 +32,30 @@ import {
   getCellCornerRadii,
   NO_CORNERS,
 } from '../utils/footerBand';
-import SearchResultsNav from './sidebar/SearchResultsNav';
-import VimCommandLine from './VimCommandLine';
-import BooknotesNav from './sidebar/BooknotesNav';
 import FoliateViewer from './FoliateViewer';
-import HandwritingOverlay from './handwriting/HandwritingOverlay';
-import JumpReturn from './JumpReturn';
 import SectionInfo from './SectionInfo';
 import HeaderBar from './HeaderBar';
-import PageNavigationButtons from './PageNavigationButtons';
 import FooterBar from './footerbar/FooterBar';
 import ProgressBar from './ProgressBar';
-import BookmarkPullDown from './BookmarkPullDown';
-import Annotator from './annotator/Annotator';
-import FootnotePopup from './FootnotePopup';
-import HintInfo from './HintInfo';
 import ReadingRuler from './ReadingRuler';
 import DoubleBorder from './DoubleBorder';
-import ReadingStatsTracker from './ReadingStatsTracker';
+
+// Built only once the first page is shown (useFirstPageShown), so their code loads then too:
+// evaluating it with the reader's own on an e-ink reader running QuickJS (Readest Lite) delayed
+// the book's first page.
+const SearchResultsNav = dynamic(() => import('./sidebar/SearchResultsNav'), { ssr: false });
+const VimCommandLine = dynamic(() => import('./VimCommandLine'), { ssr: false });
+const BooknotesNav = dynamic(() => import('./sidebar/BooknotesNav'), { ssr: false });
+const HandwritingOverlay = dynamic(() => import('./handwriting/HandwritingOverlay'), {
+  ssr: false,
+});
+const PageNavigationButtons = dynamic(() => import('./PageNavigationButtons'), { ssr: false });
+const JumpReturn = dynamic(() => import('./JumpReturn'), { ssr: false });
+const BookmarkPullDown = dynamic(() => import('./BookmarkPullDown'), { ssr: false });
+const Annotator = dynamic(() => import('./annotator/Annotator'), { ssr: false });
+const FootnotePopup = dynamic(() => import('./FootnotePopup'), { ssr: false });
+const HintInfo = dynamic(() => import('./HintInfo'), { ssr: false });
+const ReadingStatsTracker = dynamic(() => import('./ReadingStatsTracker'), { ssr: false });
 
 interface BooksGridProps {
   bookKeys: string[];
@@ -86,7 +95,6 @@ interface BooksGridProps {
  */
 interface BookCellProps {
   bookKey: string;
-  index: number;
   gridInsets: Insets;
   // The cell's insets for the toolbar chrome that shows with the status bar:
   // on iPhone Duo those recorded with the status bar shown, elsewhere the live
@@ -98,6 +106,7 @@ interface BookCellProps {
   screenInsets: Insets;
   // Rounded screen corners this cell's bottom edge meets.
   cornerRadii: BottomCornerRadii;
+  isTopLeft: boolean;
   appServiceHasRoundedWindow: boolean;
   isHoveredAnim: boolean;
   hoveredBookKey: string | null;
@@ -109,12 +118,12 @@ interface BookCellProps {
 
 const BookCellInner: React.FC<BookCellProps> = ({
   bookKey,
-  index,
   gridInsets: cellInsets,
   chromeInsets: chromeCellInsets,
   spansWidth,
   screenInsets,
   cornerRadii,
+  isTopLeft,
   appServiceHasRoundedWindow,
   isHoveredAnim,
   hoveredBookKey,
@@ -135,6 +144,7 @@ const BookCellInner: React.FC<BookCellProps> = ({
   // subscribes to them itself. `viewStates[key]` only bumps on low-frequency
   // events (settings toggles, ribbon, init, sync), never on a page turn.
   const viewState = useReaderStore((s) => s.viewStates[bookKey]);
+  const firstPageShown = useFirstPageShown(bookKey);
   const getView = useReaderStore((s) => s.getView);
   // Of the reading position, the cell renders only the column count and window
   // width that the relocate after a re-layout brings. A turn changes neither, so
@@ -183,7 +193,7 @@ const BookCellInner: React.FC<BookCellProps> = ({
   const { viewInsets, contentInsets } = useContentInsets(viewSettings, gridInsets);
   // A fixed-layout page fills the screen in fit-page mode; zoomed in or
   // scrolled, its header and footer would cover its content, so they hide
-  // (#6596).
+  // (#6596), the footer only where it has no band of its own.
   const pageOverflowing = usePageOverflow(
     getView(bookKey)?.renderer,
     !!bookData?.isFixedLayout && !viewSettings?.vertical,
@@ -235,7 +245,7 @@ const BookCellInner: React.FC<BookCellProps> = ({
         gridInsets={chromeGridInsets}
         screenInsets={screenInsets}
         bookTitle={book.title}
-        isTopLeft={index === 0}
+        isTopLeft={isTopLeft}
         isHoveredAnim={isHoveredAnim}
         onCloseBook={onCloseBook}
         onGoToLibrary={onGoToLibrary}
@@ -307,17 +317,19 @@ const BookCellInner: React.FC<BookCellProps> = ({
             hidden={pageOverflowing}
           />
         )}
-        <HintInfo
-          bookKey={bookKey}
-          showDoubleBorder={viewSettings.vertical && viewSettings.doubleBorder}
-          isScrolled={viewSettings.scrolled}
-          isVertical={viewSettings.vertical}
-          isEink={viewSettings.isEink}
-          horizontalGap={horizontalGapPercent}
-          contentInsets={contentInsets}
-          gridInsets={gridInsets}
-          columnGap={columnGap}
-        />
+        {firstPageShown && (
+          <HintInfo
+            bookKey={bookKey}
+            showDoubleBorder={viewSettings.vertical && viewSettings.doubleBorder}
+            isScrolled={viewSettings.scrolled}
+            isVertical={viewSettings.vertical}
+            isEink={viewSettings.isEink}
+            horizontalGap={horizontalGapPercent}
+            contentInsets={contentInsets}
+            gridInsets={gridInsets}
+            columnGap={columnGap}
+          />
+        )}
         {viewSettings.readingRulerEnabled && viewState?.inited && (
           <ReadingRuler
             bookKey={bookKey}
@@ -344,37 +356,46 @@ const BookCellInner: React.FC<BookCellProps> = ({
           />
         )}
       </div>
-      {/* After the page chrome so it can't paint over ink near the edges. */}
-      <HandwritingOverlay bookKey={bookKey} gridInsets={gridInsets} />
-      <BookmarkPullDown bookKey={bookKey} ribbonHidden={!!hoveredBookKey} slideRef={slideRef} />
-      <PageNavigationButtons bookKey={bookKey} isDropdownOpen={isDropdownOpen} />
-      <JumpReturn bookKey={bookKey} gridInsets={gridInsets} />
-      <SearchResultsNav bookKey={bookKey} gridInsets={gridInsets} />
-      <VimCommandLine bookKey={bookKey} gridInsets={gridInsets} />
-      <BooknotesNav bookKey={bookKey} gridInsets={gridInsets} toc={bookDoc.toc || []} />
-      <FootnotePopup bookKey={bookKey} bookDoc={bookDoc} gridInsets={gridInsets} />
-      {/* After FootnotePopup so the lookup popups stack above the footnote
+      {firstPageShown && (
+        <>
+          {/* After the page chrome so it can't paint over ink near the edges. */}
+          <HandwritingOverlay bookKey={bookKey} gridInsets={gridInsets} />
+          <BookmarkPullDown bookKey={bookKey} ribbonHidden={!!hoveredBookKey} slideRef={slideRef} />
+          <PageNavigationButtons bookKey={bookKey} isDropdownOpen={isDropdownOpen} />
+          <JumpReturn bookKey={bookKey} gridInsets={gridInsets} />
+          <SearchResultsNav bookKey={bookKey} gridInsets={gridInsets} />
+          <VimCommandLine bookKey={bookKey} gridInsets={gridInsets} />
+          <BooknotesNav bookKey={bookKey} gridInsets={gridInsets} toc={bookDoc.toc || []} />
+          <FootnotePopup bookKey={bookKey} bookDoc={bookDoc} gridInsets={gridInsets} />
+          {/* After FootnotePopup so the lookup popups stack above the footnote
           popup (and its dismiss overlay) when the user selects text inside it.
           The selection toolbar no longer rides on this order — it has its own
           z-[43] band, above the footnote popup's z-[42] (#6145). */}
-      <Annotator bookKey={bookKey} contentInsets={contentInsets} gridInsets={gridInsets} />
+          <Annotator bookKey={bookKey} contentInsets={contentInsets} gridInsets={gridInsets} />
+        </>
+      )}
       <FooterBar
         bookKey={bookKey}
         bookFormat={book.format}
         isHoveredAnim={false}
         gridInsets={chromeGridInsets}
       />
-      <ReadingStatsTracker bookKey={bookKey} />
+      {firstPageShown && <ReadingStatsTracker bookKey={bookKey} />}
     </div>
   );
 };
 
 const BookCell = React.memo(BookCellInner);
 
-const getPerBookInsets = (bookKeys: string[], insets: Insets | null, aspectRatio: number) => {
+const getPerBookInsets = (
+  bookKeys: string[],
+  insets: Insets | null,
+  aspectRatio: number,
+  rtl: boolean,
+) => {
   if (!insets) return [];
   return bookKeys.map((_bookKey, index) => {
-    const { top, right, bottom, left } = getInsetEdges(index, bookKeys.length, aspectRatio);
+    const { top, right, bottom, left } = getInsetEdges(index, bookKeys.length, aspectRatio, rtl);
     return {
       top: top ? insets.top : 0,
       right: right ? insets.right : 0,
@@ -387,6 +408,12 @@ const getPerBookInsets = (bookKeys: string[], insets: Insets | null, aspectRatio
 const cellSpansWidth = (index: number, count: number, aspectRatio: number) => {
   const { left, right } = getInsetEdges(index, count, aspectRatio);
   return left && right;
+};
+
+// The cell at the screen's top left, where macOS draws the traffic lights.
+const cellIsTopLeft = (index: number, count: number, aspectRatio: number, rtl: boolean) => {
+  const { top, left } = getInsetEdges(index, count, aspectRatio, rtl);
+  return top && left;
 };
 
 // Each of two books keeps at least this share of the screen, in percent.
@@ -415,6 +442,8 @@ const BooksGrid: React.FC<BooksGridProps> = ({ bookKeys, onCloseBook, onGoToLibr
   } = useThemeStore();
   const alwaysShowStatusBar = useSettingsStore((s) => s.settings.alwaysShowStatusBar);
   const aspectRatio = window.innerWidth / window.innerHeight;
+  // An RTL UI lays the books out from the right.
+  const uiRtl = getDirFromUILanguage() === 'rtl';
   // Two books share the screen at the split the reader drags the divider to
   // (#4991); side by side, or stacked on a portrait screen.
   const [split, setSplit] = useState<number | null>(null);
@@ -485,11 +514,11 @@ const BooksGrid: React.FC<BooksGridProps> = ({ bookKeys, onCloseBook, onGoToLibr
     [screenInsets, statusBarShownInsets, isIPhoneDuo, alwaysShowStatusBar, aspectRatio],
   );
   const perBookChromeInsets = useMemo<Insets[]>(
-    () => getPerBookInsets(bookKeys, chromeScreenInsets, aspectRatio),
+    () => getPerBookInsets(bookKeys, chromeScreenInsets, aspectRatio, uiRtl),
     // aspectRatio is recomputed every render but its value is window-derived
     // and won't change between resizes; including it explicitly so an
     // orientation change still busts the cache.
-    [bookKeys, chromeScreenInsets, aspectRatio],
+    [bookKeys, chromeScreenInsets, aspectRatio, uiRtl],
   );
   // On iPhone Duo the reading page keeps the top and side insets seen with the
   // status bar hidden, so showing the toolbar (and with it the status strip) does not
@@ -506,7 +535,7 @@ const BooksGrid: React.FC<BooksGridProps> = ({ bookKeys, onCloseBook, onGoToLibr
         window.innerWidth,
         window.innerHeight,
       );
-    return getPerBookInsets(bookKeys, readingInsets, aspectRatio);
+    return getPerBookInsets(bookKeys, readingInsets, aspectRatio, uiRtl);
   }, [
     bookKeys,
     screenInsets,
@@ -514,15 +543,16 @@ const BooksGrid: React.FC<BooksGridProps> = ({ bookKeys, onCloseBook, onGoToLibr
     isIPhoneDuo,
     alwaysShowStatusBar,
     aspectRatio,
+    uiRtl,
   ]);
 
   // Memoized like perBookGridInsets so the React.memo'd cells keep stable props.
   const perBookCornerRadii = useMemo<BottomCornerRadii[]>(
     () =>
       bookKeys.map((_bookKey, index) =>
-        getCellCornerRadii(index, bookKeys.length, aspectRatio, screenCornerRadius),
+        getCellCornerRadii(index, bookKeys.length, aspectRatio, screenCornerRadius, uiRtl),
       ),
-    [bookKeys, screenCornerRadius, aspectRatio],
+    [bookKeys, screenCornerRadius, aspectRatio, uiRtl],
   );
 
   useEffect(() => {
@@ -564,12 +594,12 @@ const BooksGrid: React.FC<BooksGridProps> = ({ bookKeys, onCloseBook, onGoToLibr
         <BookCell
           key={bookKey}
           bookKey={bookKey}
-          index={index}
           gridInsets={perBookGridInsets[index]!}
           chromeInsets={perBookChromeInsets[index]!}
           spansWidth={cellSpansWidth(index, bookKeys.length, aspectRatio)}
           screenInsets={chromeScreenInsets ?? screenInsets}
           cornerRadii={perBookCornerRadii[index] ?? NO_CORNERS}
+          isTopLeft={cellIsTopLeft(index, bookKeys.length, aspectRatio, uiRtl)}
           appServiceHasRoundedWindow={appServiceHasRoundedWindow}
           isHoveredAnim={isHoveredAnim}
           hoveredBookKey={hoveredBookKey}

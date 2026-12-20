@@ -192,6 +192,8 @@ const playLastStanzaOfA = async (a: MediaOverlaySection, b: MediaOverlaySection)
 };
 
 beforeEach(() => {
+  // Let native replies settle between polls without waiting 1.2 s for each late event check.
+  vi.useFakeTimers().setTimerTickMode('nextTimerAsync');
   vi.clearAllMocks();
   vi.stubEnv('NEXT_PUBLIC_APP_PLATFORM', 'tauri');
   Object.assign(native, { items: [], current: -1, positionMs: 0, playing: false, endedIndex: -1 });
@@ -208,6 +210,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   await client?.shutdown();
+  vi.useRealTimers();
   vi.unstubAllEnvs();
 });
 
@@ -431,6 +434,39 @@ describe('Android narration handover to the next file', () => {
       expect(await finishes(gen)).not.toBe('stuck');
     }
     expect(calls).toEqual([]);
+  });
+
+  test('after a lock longer than the queued file: catch-up passes over the section it played', async () => {
+    const { a, b } = await start();
+    const { rest } = await playLastStanzaOfA(a, b);
+    rollOver(18000, { deliverEvent: false });
+    native.endedIndex = native.current;
+    native.current = -1;
+    native.playing = false;
+    await rest;
+
+    client.setSection(b);
+    const signal = new AbortController().signal;
+    expect(await client.getPlaybackCatchUp(b.ssmlForBlock(0)!, signal)).toBe('past-section');
+  });
+
+  test('an explicit backward seek returns to the previous native recording', async () => {
+    const { a, b } = await start();
+    const { rest } = await playLastStanzaOfA(a, b);
+    rollOver(2000);
+    await rest;
+
+    calls = [];
+    client.setSection(a);
+    client.setNextChunkPosition(0.5);
+    const replay = client.speak(a.ssmlForBlock(1)!, new AbortController().signal);
+    expect((await replay.next()).value).toMatchObject({
+      code: 'boundary',
+      mark: a.pars[1]!.markName,
+    });
+    expect(calls).toContain('load poem1.mp3');
+    expect(calls).toContain('seek poem1.mp3 6.5s');
+    await replay.return?.(undefined);
   });
 
   test('after the lock: stanzas of the old file still behind are skipped, never sought in the new file', async () => {
