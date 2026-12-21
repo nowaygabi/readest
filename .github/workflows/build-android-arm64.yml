@@ -1,3 +1,4 @@
+# Trigger the Android build after syncing upstream changes.
 name: Build Readest Android ARM64
 
 on:
