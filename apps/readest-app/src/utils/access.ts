@@ -1,3 +1,4 @@
+// Keep this file in the Android build trigger set for fork release builds.
 import { jwtDecode } from 'jwt-decode';
 import { supabase } from '@/utils/supabase';
 import { UserPlan } from '@/types/quota';
