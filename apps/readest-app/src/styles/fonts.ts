@@ -103,7 +103,11 @@ const loadFolioFontBytes = (file: string) => {
         if (!response.ok) throw new Error(`Unable to load Folio font: ${file}`);
         return response.arrayBuffer();
       })
-      .then((compressed) => gunzipSync(new Uint8Array(compressed)));
+      .then((compressed) => gunzipSync(new Uint8Array(compressed)))
+      .catch((error) => {
+        folioFontBytes.delete(file);
+        throw error;
+      });
     folioFontBytes.set(file, pending);
   }
   return pending;
@@ -115,7 +119,8 @@ const mountFolioTypeFonts = async (document: Document) => {
     FOLIO_TYPE_FONTS.map(async ({ family, file, style, weight }) => {
       try {
         const bytes = await loadFolioFontBytes(file);
-        const face = new FontFace(family, bytes, { style, weight });
+        const fontData = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+        const face = new FontFace(family, fontData, { style, weight });
         await face.load();
         document.fonts.add(face);
       } catch (error) {
