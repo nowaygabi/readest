@@ -372,6 +372,13 @@ const getDialogueHighlightStyles = (viewSettings: ViewSettings, themeCode: Theme
 `;
 };
 
+const FOLIO_PAPER_TEXTURES: Record<string, string> = {
+  'folio-bright': '/images/folio-paper/bright.webp',
+  'folio-antique': '/images/folio-paper/antique.webp',
+  'folio-laid': '/images/folio-paper/laid.webp',
+  'folio-news': '/images/folio-paper/news.webp',
+};
+
 const getColorStyles = (
   overrideColor: boolean,
   invertImgColorInDark: boolean,
@@ -383,6 +390,7 @@ const getColorStyles = (
 ) => {
   const { bg, fg, primary, isDarkMode } = themeCode;
   const hasBackgroundTexture = !!backgroundTextureId && backgroundTextureId !== 'none';
+  const folioPaperTexture = FOLIO_PAPER_TEXTURES[backgroundTextureId];
   const texturedFootnote = isFootnote && hasBackgroundTexture;
   // Over a background texture, Override Book Color still forces the text
   // colors but fills backgrounds with transparent so the texture shows (#6712).
@@ -419,7 +427,9 @@ const getColorStyles = (
     html {
       background-color: var(--theme-bg-color, transparent);
       background: var(--background-set, none);
+      ${folioPaperTexture ? `background-image: url(\"${folioPaperTexture}\") !important; background-repeat: repeat !important; background-size: 256px 192px !important; background-blend-mode: multiply;` : ''}
     }
+    ${folioPaperTexture ? 'body { background-color: transparent !important; background-image: none !important; }' : ''}
     body {
       ${isEink && !texturedFootnote ? `background-color: ${bg} !important;` : ''}
       ${texturedFootnote && overrideColor ? 'background-color: transparent !important;' : ''}
