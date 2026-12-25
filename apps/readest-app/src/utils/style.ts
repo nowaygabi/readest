@@ -1439,12 +1439,19 @@ const getFolioHeadingStyles = (viewSettings: ViewSettings) => {
       : viewSettings.serifFont;
   const style = FOLIO_HEADING_STYLES[family || ''];
   if (!style) return '';
+  const important = (rules: string) =>
+    rules
+      .split(';')
+      .map((rule) => rule.trim())
+      .filter(Boolean)
+      .map((rule) => `${rule} !important;`)
+      .join('\\n      ');
   return `
     html body h2 {
-      ${style.h2} !important;
+      ${important(style.h2)}
     }
     html body h3 {
-      ${style.h3} !important;
+      ${important(style.h3)}
     }
   `;
 };
