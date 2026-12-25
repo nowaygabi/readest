@@ -697,7 +697,10 @@ export const DEFAULT_VIEW_SETTINGS_CONFIG: ViewSettingsConfig = {
 export const SYSTEM_SETTINGS_VERSION = 1;
 
 export const SERIF_FONTS = [
-  // Families used by Folio's typesetting system (served as web fonts in reader documents).
+  // Original faces bundled with Folio.
+  'Folio Serif',
+  'Folio Display',
+  // Families used by Folio's typesetting system.
   'GFS Didot',
   'EB Garamond',
   'Source Serif 4',
