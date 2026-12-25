@@ -440,7 +440,7 @@ const getColorStyles = (
     html {
       background-color: var(--theme-bg-color, transparent);
       background: var(--background-set, none);
-      ${folioPaperTexture ? `background-image: url(\"${folioPaperTexture}\") !important; background-repeat: repeat !important; background-size: 256px 192px !important; background-blend-mode: multiply;` : ''}
+      ${folioPaperTexture ? `background-image: url(\"${folioPaperTexture}\") !important; background-repeat: repeat !important; background-size: 256px auto !important; background-blend-mode: multiply;` : ''}
     }
     ${folioPaperTexture ? 'body { background-color: transparent !important; background-image: none !important; }' : ''}
     body {
