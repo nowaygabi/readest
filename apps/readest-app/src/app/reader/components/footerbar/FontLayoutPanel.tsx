@@ -16,12 +16,12 @@ import type { ViewSettings } from '@/types/book';
 // Page dimensions, running heads, drop caps and optical typesetting remain outside
 // the capabilities of a reflowable EPUB renderer.
 const FOLIO_LAYOUTS = {
-  novel: { label: 'Novel', serifFont: 'EB Garamond', fontSize: 15.2, lineHeight: 1.26, paragraphMargin: 0, textIndent: 1.2, fullJustification: true, hyphenation: true },
-  essay: { label: 'Essay', serifFont: 'Source Serif 4', fontSize: 13.07, lineHeight: 1.46, paragraphMargin: 0, textIndent: 1.2, fullJustification: true, hyphenation: true },
-  modern: { label: 'Modern', serifFont: 'Inter', fontSize: 11.87, lineHeight: 1.6, paragraphMargin: 0.5, textIndent: 0, fullJustification: false, hyphenation: false },
-  classic: { label: 'Classic', serifFont: 'Libre Baskerville', fontSize: 11.6, lineHeight: 1.5, paragraphMargin: 0, textIndent: 1.2, fullJustification: true, hyphenation: true },
+  novel: { label: 'Novel', serifFont: 'Folio Garamond', fontSize: 15.2, lineHeight: 1.26, paragraphMargin: 0, textIndent: 1.2, fullJustification: true, hyphenation: true },
+  essay: { label: 'Essay', serifFont: 'Folio Source', fontSize: 13.07, lineHeight: 1.46, paragraphMargin: 0, textIndent: 1.2, fullJustification: true, hyphenation: true },
+  modern: { label: 'Modern', serifFont: 'Folio Inter', fontSize: 11.87, lineHeight: 1.6, paragraphMargin: 0.5, textIndent: 0, fullJustification: false, hyphenation: false },
+  classic: { label: 'Classic', serifFont: 'Folio Baskerville', fontSize: 11.6, lineHeight: 1.5, paragraphMargin: 0, textIndent: 1.2, fullJustification: true, hyphenation: true },
   study: { label: 'Study', serifFont: 'Source Serif 4', fontSize: 13.33, lineHeight: 1.24, paragraphMargin: 0, textIndent: 1.2, fullJustification: true, hyphenation: true },
-  antique: { label: 'Antique', serifFont: 'Old Standard TT', fontSize: 13.87, lineHeight: 1.18, paragraphMargin: 0, textIndent: 1.7, fullJustification: true, hyphenation: true },
+  antique: { label: 'Antique', serifFont: 'Folio Old Standard', fontSize: 13.87, lineHeight: 1.18, paragraphMargin: 0, textIndent: 1.7, fullJustification: true, hyphenation: true },
 } as const;
 
 const FONT_SIZE_LIMITS = {
