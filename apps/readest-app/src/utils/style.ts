@@ -1445,7 +1445,7 @@ const getFolioHeadingStyles = (viewSettings: ViewSettings) => {
       .map((rule) => rule.trim())
       .filter(Boolean)
       .map((rule) => `${rule} !important;`)
-      .join('\\n      ');
+      .join('\n      ');
   return `
     html body h2 {
       ${important(style.h2)}
