@@ -730,7 +730,7 @@ export const CJK_SERIF_FONTS = [
 
 export const CJK_SANS_SERIF_FONTS = ['Noto Sans SC', 'Noto Sans TC'];
 
-export const SANS_SERIF_FONTS = ['Jost', 'Inter', 'Roboto', 'Noto Sans', 'Open Sans', 'PT Sans', 'Helvetica'];
+export const SANS_SERIF_FONTS = ['Folio Inter', 'Jost', 'Inter', 'Roboto', 'Noto Sans', 'Open Sans', 'PT Sans', 'Helvetica'];
 
 export const MONOSPACE_FONTS = [
   'Fira Code',
