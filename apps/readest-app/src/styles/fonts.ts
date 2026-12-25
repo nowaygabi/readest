@@ -258,6 +258,7 @@ const keepGoogleFontsCssOffline = (document: Document, link: HTMLLinkElement) =>
 export const mountAdditionalFonts = async (document: Document, isCJK = false) => {
   // An SVG spine item has no <head> to mount into.
   if (!document.head) return;
+  await mountFolioTypeFonts(document);
   const mountCJKFonts = isCJK || isCJKEnv();
 
   // Mount font stylesheets and @font-face rules
