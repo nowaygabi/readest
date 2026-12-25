@@ -697,6 +697,13 @@ export const DEFAULT_VIEW_SETTINGS_CONFIG: ViewSettingsConfig = {
 export const SYSTEM_SETTINGS_VERSION = 1;
 
 export const SERIF_FONTS = [
+  // Families used by Folio's typesetting system (served as web fonts in reader documents).
+  'GFS Didot',
+  'EB Garamond',
+  'Source Serif 4',
+  'Libre Baskerville',
+  'IM Fell English',
+  'Old Standard TT',
   'Bitter',
   'Literata',
   'Merriweather',
@@ -720,7 +727,7 @@ export const CJK_SERIF_FONTS = [
 
 export const CJK_SANS_SERIF_FONTS = ['Noto Sans SC', 'Noto Sans TC'];
 
-export const SANS_SERIF_FONTS = ['Roboto', 'Noto Sans', 'Open Sans', 'PT Sans', 'Helvetica'];
+export const SANS_SERIF_FONTS = ['Jost', 'Inter', 'Roboto', 'Noto Sans', 'Open Sans', 'PT Sans', 'Helvetica'];
 
 export const MONOSPACE_FONTS = [
   'Fira Code',
@@ -728,6 +735,7 @@ export const MONOSPACE_FONTS = [
   'Courier New',
   'Lucida Console',
   'PT Mono',
+  'Courier Prime',
 ];
 
 export const FALLBACK_FONTS = ['MiSans L3'];
