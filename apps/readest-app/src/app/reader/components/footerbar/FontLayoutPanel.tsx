@@ -1,5 +1,5 @@
 import clsx from 'clsx';
-import React, { useCallback } from 'react';
+import React, { useCallback, useState } from 'react';
 import { TbBoxMargin } from 'react-icons/tb';
 import { RxLineHeight } from 'react-icons/rx';
 import { PiGear } from 'react-icons/pi';
@@ -10,6 +10,18 @@ import { useSettingsStore } from '@/store/settingsStore';
 import { useTranslation } from '@/hooks/useTranslation';
 import { saveViewSettings } from '@/helpers/settings';
 import Slider from '@/components/Slider';
+
+// Values are mapped from Folio's six named book styles (js/type/styles.js).
+// Page dimensions, running heads, drop caps and optical typesetting remain outside
+// the capabilities of a reflowable EPUB renderer.
+const FOLIO_LAYOUTS = {
+  novel: { label: 'Novel', serifFont: 'EB Garamond', fontSize: 15.2, lineHeight: 1.26, paragraphMargin: 0, textIndent: 1.2, fullJustification: true, hyphenation: true },
+  essay: { label: 'Essay', serifFont: 'Source Serif 4', fontSize: 13.07, lineHeight: 1.46, paragraphMargin: 0, textIndent: 1.2, fullJustification: true, hyphenation: true },
+  modern: { label: 'Modern', serifFont: 'Inter', fontSize: 11.87, lineHeight: 1.6, paragraphMargin: 0.5, textIndent: 0, fullJustification: false, hyphenation: false },
+  classic: { label: 'Classic', serifFont: 'Libre Baskerville', fontSize: 11.6, lineHeight: 1.5, paragraphMargin: 0, textIndent: 1.2, fullJustification: true, hyphenation: true },
+  study: { label: 'Study', serifFont: 'Termes', fontSize: 13.33, lineHeight: 1.24, paragraphMargin: 0, textIndent: 1.2, fullJustification: true, hyphenation: true },
+  antique: { label: 'Antique', serifFont: 'Old Standard TT', fontSize: 13.87, lineHeight: 1.18, paragraphMargin: 0, textIndent: 1.7, fullJustification: true, hyphenation: true },
+} as const;
 
 const FONT_SIZE_LIMITS = {
   MIN: 8,
@@ -49,6 +61,7 @@ export const FontLayoutPanel: React.FC<FontLayoutPanelProps> = ({
   insetStyle,
 }) => {
   const _ = useTranslation();
+  const [folioPreset, setFolioPreset] = useState('');
   const { envConfig, appService } = useEnv();
   const getView = useReaderStore((s) => s.getView);
   const getViewSettings = useReaderStore((s) => s.getViewSettings);
@@ -93,6 +106,32 @@ export const FontLayoutPanel: React.FC<FontLayoutPanelProps> = ({
   const handleLineHeightChange = useCallback(
     (value: number) => {
       saveViewSettings(envConfig, bookKey, 'lineHeight', value / LINE_HEIGHT_LIMITS.MULTIPLIER);
+    },
+    [envConfig, bookKey],
+  );
+
+  const handleFolioPresetChange = useCallback(
+    async (presetId: string) => {
+      setFolioPreset(presetId);
+      const preset = FOLIO_LAYOUTS[presetId as keyof typeof FOLIO_LAYOUTS];
+      if (!preset) return;
+      const changes: [keyof typeof preset | 'defaultFont' | 'overrideFont' | 'overrideLayout', string | number | boolean][] = [
+        ['serifFont', preset.serifFont],
+        ['defaultFont', 'Serif'],
+        ['defaultFontSize', preset.fontSize],
+        ['lineHeight', preset.lineHeight],
+        ['paragraphMargin', preset.paragraphMargin],
+        ['textIndent', preset.textIndent],
+        ['letterSpacing', 0],
+        ['wordSpacing', 0],
+        ['fullJustification', preset.fullJustification],
+        ['hyphenation', preset.hyphenation],
+        ['overrideFont', true],
+        ['overrideLayout', true],
+      ];
+      for (const [key, value] of changes) {
+        await saveViewSettings(envConfig, bookKey, key as keyof import('@/types/book').ViewSettings, value as never);
+      }
     },
     [envConfig, bookKey],
   );
@@ -150,6 +189,21 @@ export const FontLayoutPanel: React.FC<FontLayoutPanelProps> = ({
         min={FONT_SIZE_LIMITS.MIN}
         max={FONT_SIZE_LIMITS.MAX}
       />
+      <div className='flex w-full flex-col gap-2'>
+        <label className='text-sm font-medium' htmlFor='folio-layout-preset'>Folio typography & layout</label>
+        <select
+          id='folio-layout-preset'
+          className='select select-bordered select-sm w-full'
+          value={folioPreset}
+          onChange={(event) => void handleFolioPresetChange(event.target.value)}
+        >
+          <option value=''>Choose a Folio book style…</option>
+          {Object.entries(FOLIO_LAYOUTS).map(([id, preset]) => (
+            <option key={id} value={id}>{preset.label}</option>
+          ))}
+        </select>
+        <p className='text-xs text-base-content/60'>Applies Folio's font, size, spacing, indentation, justification and hyphenation settings.</p>
+      </div>
       <div className='flex w-full items-center justify-between gap-x-6'>
         <Slider
           label={_('Page Margin')}
