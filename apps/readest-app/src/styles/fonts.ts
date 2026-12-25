@@ -116,7 +116,7 @@ const loadFolioFontBytes = (file: string) => {
 const mountFolioTypeFonts = async (document: Document) => {
   if (typeof FontFace === 'undefined' || !document.fonts) return;
   await Promise.all(
-    FOLIO_TYPE_FONTS.map(async ({ family, file, style, weight }) => {
+    FOLIO_TYPE_FONTS.map(async ({ family, file, style, weight, ...descriptors }) => {
       try {
         const bytes = await loadFolioFontBytes(file);
         const fontData = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
