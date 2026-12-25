@@ -1,0 +1,42 @@
+name: Temporary Folio asset validation
+
+on:
+  push:
+    branches:
+      - feature/readest-folio-textures
+
+jobs:
+  validate-folio-fonts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Validate compressed Folio fonts
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import { gunzipSync } from 'node:zlib';
+          const root = 'apps/readest-app/public/folio-assets/original/assets/type';
+          const files = fs.readdirSync(root).filter((name) => name.endsWith('.bin'));
+          const allowed = ['wOF2', 'wOFF', 'OTTO'];
+          let count = 0;
+          for (const file of files) {
+            const data = gunzipSync(fs.readFileSync(path.join(root, file)));
+            const signature = data.subarray(0, 4).toString('ascii');
+            const sfnt = data[0] === 0 && data[1] === 1 && data[2] === 0 && data[3] === 0;
+            if (!sfnt && !allowed.includes(signature)) {
+              throw new Error(file + ': unsupported font signature ' + JSON.stringify(signature));
+            }
+            count++;
+          }
+          console.log('Validated ' + count + ' original Folio font files.');
+          NODE
+      - name: Typecheck and lint app
+        run: pnpm --filter @readest/readest-app lint
