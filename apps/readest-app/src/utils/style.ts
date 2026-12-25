@@ -113,9 +113,14 @@ export const getFontFamilies = (viewSettings: ViewSettings) => {
  * top-level UI that shows book text outside the iframe.
  */
 export const getBaseFontSize = (viewSettings: ViewSettings): number => {
-  // scale the font size on-the-fly so that we can sync the same font size on different devices
+  // Readest scales the configured font size on mobile for cross-device parity.
+  // Folio presets already store their original print sizes converted to CSS px,
+  // so applying the mobile multiplier again would make every Folio style 25% too large.
   const isMobile = ['ios', 'android'].includes(getOSPlatform());
-  const fontScale = isMobile ? 1.25 : 1;
+  const usesFolioFont =
+    viewSettings.serifFont?.startsWith('Folio ') ||
+    viewSettings.sansSerifFont === 'Folio Inter';
+  const fontScale = isMobile && !usesFolioFont ? 1.25 : 1;
   // Only for backward compatibility, new viewSettings.zoomLevel will always be 100 for EPUBs
   const zoomScale = (viewSettings.zoomLevel || 100) / 100.0;
   return viewSettings.defaultFontSize! * fontScale * zoomScale;
