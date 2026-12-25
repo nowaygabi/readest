@@ -705,7 +705,6 @@ export const SERIF_FONTS = [
   'Folio Baskerville',
   'Folio Termes',
   'Folio Old Standard',
-  'Folio Inter',
   // Families used by Folio's typesetting system.
   'GFS Didot',
   'EB Garamond',
