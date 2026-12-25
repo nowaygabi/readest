@@ -10,6 +10,7 @@ import { useSettingsStore } from '@/store/settingsStore';
 import { useTranslation } from '@/hooks/useTranslation';
 import { saveViewSettings } from '@/helpers/settings';
 import Slider from '@/components/Slider';
+import type { ViewSettings } from '@/types/book';
 
 // Values are mapped from Folio's six named book styles (js/type/styles.js).
 // Page dimensions, running heads, drop caps and optical typesetting remain outside
@@ -19,7 +20,7 @@ const FOLIO_LAYOUTS = {
   essay: { label: 'Essay', serifFont: 'Source Serif 4', fontSize: 13.07, lineHeight: 1.46, paragraphMargin: 0, textIndent: 1.2, fullJustification: true, hyphenation: true },
   modern: { label: 'Modern', serifFont: 'Inter', fontSize: 11.87, lineHeight: 1.6, paragraphMargin: 0.5, textIndent: 0, fullJustification: false, hyphenation: false },
   classic: { label: 'Classic', serifFont: 'Libre Baskerville', fontSize: 11.6, lineHeight: 1.5, paragraphMargin: 0, textIndent: 1.2, fullJustification: true, hyphenation: true },
-  study: { label: 'Study', serifFont: 'Termes', fontSize: 13.33, lineHeight: 1.24, paragraphMargin: 0, textIndent: 1.2, fullJustification: true, hyphenation: true },
+  study: { label: 'Study', serifFont: 'Source Serif 4', fontSize: 13.33, lineHeight: 1.24, paragraphMargin: 0, textIndent: 1.2, fullJustification: true, hyphenation: true },
   antique: { label: 'Antique', serifFont: 'Old Standard TT', fontSize: 13.87, lineHeight: 1.18, paragraphMargin: 0, textIndent: 1.7, fullJustification: true, hyphenation: true },
 } as const;
 
@@ -115,7 +116,7 @@ export const FontLayoutPanel: React.FC<FontLayoutPanelProps> = ({
       setFolioPreset(presetId);
       const preset = FOLIO_LAYOUTS[presetId as keyof typeof FOLIO_LAYOUTS];
       if (!preset) return;
-      const changes: [keyof typeof preset | 'defaultFont' | 'overrideFont' | 'overrideLayout', string | number | boolean][] = [
+      const changes: [keyof ViewSettings, ViewSettings[keyof ViewSettings]][] = [
         ['serifFont', preset.serifFont],
         ['defaultFont', 'Serif'],
         ['defaultFontSize', preset.fontSize],
@@ -130,7 +131,7 @@ export const FontLayoutPanel: React.FC<FontLayoutPanelProps> = ({
         ['overrideLayout', true],
       ];
       for (const [key, value] of changes) {
-        await saveViewSettings(envConfig, bookKey, key as keyof import('@/types/book').ViewSettings, value as never);
+        await saveViewSettings(envConfig, bookKey, key, value as never);
       }
     },
     [envConfig, bookKey],
