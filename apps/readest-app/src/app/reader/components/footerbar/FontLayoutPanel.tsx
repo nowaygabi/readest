@@ -87,7 +87,8 @@ export const FontLayoutPanel: React.FC<FontLayoutPanelProps> = ({
       viewSettings.fullJustification === preset.fullJustification &&
       viewSettings.hyphenation === preset.hyphenation &&
       viewSettings.overrideFont === true &&
-      viewSettings.overrideLayout === true
+      viewSettings.overrideLayout === true &&
+      viewSettings.useBookLayout === false
     );
     setFolioPreset(matchingPreset?.[0] ?? '');
   }, [viewSettings]);
@@ -149,6 +150,9 @@ export const FontLayoutPanel: React.FC<FontLayoutPanelProps> = ({
         ['hyphenation', preset.hyphenation],
         ['overrideFont', true],
         ['overrideLayout', true],
+        // Folio presets must override the EPUB's own paragraph rules; Readest
+        // skips these styles entirely while "Use Book Layout" is enabled.
+        ['useBookLayout', false],
       ];
       for (const [key, value] of changes) {
         await saveViewSettings(envConfig, bookKey, key, value as never);
