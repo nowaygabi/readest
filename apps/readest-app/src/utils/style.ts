@@ -1398,6 +1398,57 @@ export const getThemeCode = () => {
   } as ThemeCode;
 };
 
+const FOLIO_HEADING_STYLES: Record<string, { h2: string; h3: string }> = {
+  'Folio Garamond': {
+    h2: 'font-size: 1em; font-style: italic; font-weight: 400; margin-block: 2em 1em;',
+    h3: 'font-size: 1em; font-style: italic; font-weight: 400; margin-block: 1em;',
+  },
+  'Folio Source': {
+    h2: 'font-size: 1.18em; font-weight: 700; margin-block: 1em 0;',
+    h3: 'font-size: 1em; font-weight: 700; margin-block: 1em 0;',
+  },
+  'Folio Inter': {
+    h2: 'font-size: 1.04em; font-weight: 700; margin-block: 1em 0;',
+    h3: 'font-size: 1em; font-weight: 700; margin-block: 1em 0;',
+  },
+  'Folio Baskerville': {
+    h2: 'font-size: 0.9em; font-weight: 400; letter-spacing: 0.08em; text-transform: uppercase; margin-block: 2em 1em;',
+    h3: 'font-size: 1em; font-style: italic; font-weight: 400; margin-block: 1em;',
+  },
+  'Folio Termes': {
+    h2: 'font-size: 1.02em; font-weight: 700; margin-block: 1em 0;',
+    h3: 'font-size: 1em; font-style: italic; font-weight: 400; margin-block: 1em 0;',
+  },
+  'Folio Old Standard': {
+    h2: 'font-size: 1.04em; font-weight: 400; letter-spacing: 0.07em; text-transform: uppercase; margin-block: 2em 1em;',
+    h3: 'font-size: 1em; font-weight: 400; letter-spacing: 0.07em; margin-block: 2em 1em;',
+  },
+};
+
+/**
+ * Folio's six book styles include a consistent hierarchy for second- and
+ * third-level headings. EPUB publisher styles are deliberately superseded
+ * only while a Folio preset is active; the user's own stylesheet is appended
+ * afterwards and can still make intentional adjustments.
+ */
+const getFolioHeadingStyles = (viewSettings: ViewSettings) => {
+  if (!viewSettings.overrideLayout || viewSettings.useBookLayout) return '';
+  const family =
+    viewSettings.defaultFont?.toLowerCase() === 'sans serif'
+      ? viewSettings.sansSerifFont
+      : viewSettings.serifFont;
+  const style = FOLIO_HEADING_STYLES[family || ''];
+  if (!style) return '';
+  return `
+    html body h2 {
+      ${style.h2} !important;
+    }
+    html body h3 {
+      ${style.h3} !important;
+    }
+  `;
+};
+
 export const getStyles = (
   viewSettings: ViewSettings,
   themeCode?: ThemeCode,
@@ -1477,7 +1528,8 @@ export const getStyles = (
   // the footnote aside's border show as a stray horizontal line (#4438). Keep it
   // ahead of the inlined custom `@font-face` rules.
   const epubNamespace = `@namespace epub "http://www.idpf.org/2007/ops";`;
-  return `${epubNamespace}\n${customFontFaces}\n${pageLayoutStyles}\n${paragraphLayoutStyles}\n${cjkLineFlowStyles}\n${fontStyles}\n${colorStyles}\n${dialogueStyles}\n${translationStyles}\n${warichuStyles}\n${rubyStyles}\n${userStylesheet}`;
+  const folioHeadingStyles = getFolioHeadingStyles(viewSettings);
+  return `${epubNamespace}\n${customFontFaces}\n${pageLayoutStyles}\n${paragraphLayoutStyles}\n${folioHeadingStyles}\n${cjkLineFlowStyles}\n${fontStyles}\n${colorStyles}\n${dialogueStyles}\n${translationStyles}\n${warichuStyles}\n${rubyStyles}\n${userStylesheet}`;
 };
 
 // Build a CSS chunk of `@font-face` rules for the given user custom
