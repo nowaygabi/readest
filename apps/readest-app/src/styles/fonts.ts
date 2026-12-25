@@ -203,7 +203,7 @@ export const mountAdditionalFonts = async (document: Document, isCJK = false) =>
   let fontFaces = getAdditionalBasicFontFaces();
 
   if (mountCJKFonts) {
-    fontFaces = `${fontFaces}\\n${getAdditionalCJKFontFaces()}`;
+    fontFaces = `${fontFaces}\n${getAdditionalCJKFontFaces()}`;
     links = `${links}\n${getAdditionalCJKFontLinks()}`;
   }
 
