@@ -7,6 +7,15 @@ import { md5Fingerprint } from '@/utils/md5';
 export type FontFormat = 'ttf' | 'otf' | 'woff' | 'woff2';
 
 const basicGoogleFonts = [
+  // Folio's typesetting faces are derived from these openly licensed families.
+  { family: 'GFS Didot', weights: 'wght@400' },
+  { family: 'EB Garamond', weights: 'ital,wght@0,400..800;1,400..800' },
+  { family: 'Source Serif 4', weights: 'ital,opsz,wght@0,8..60,200..900;1,8..60,200..900' },
+  { family: 'Libre Baskerville', weights: 'ital,wght@0,400..700;1,400..700' },
+  { family: 'IM Fell English', weights: 'ital,wght@0,400;1,400' },
+  { family: 'Old Standard TT', weights: 'ital,wght@0,400;1,400' },
+  { family: 'Jost', weights: 'ital,wght@0,100..900;1,100..900' },
+  { family: 'Courier Prime', weights: 'ital,wght@0,400;0,700;1,400;1,700' },
   { family: 'Bitter', weights: 'ital,wght@0,100..900;1,100..900' },
   { family: 'Fira Code', weights: 'wght@300..700' },
   { family: 'Literata', weights: 'ital,opsz,wght@0,7..72,200..900;1,7..72,200..900' },
