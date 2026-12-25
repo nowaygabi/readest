@@ -1,4 +1,5 @@
 import environmentConfig, { isTauriAppPlatform } from '@/services/environment';
+import { gunzipSync } from 'fflate';
 import { getRuntimeConfig } from '@/services/runtimeConfig';
 import { isCJKEnv } from '@/utils/misc';
 import { getFilename } from '@/utils/path';
@@ -67,6 +68,62 @@ const getAdditionalBasicFontFaces = () => `
     font-display: swap;
   }
 `;
+
+// Folio stores its original typefaces as gzip-compressed font binaries.
+// Decompress them locally so EPUB documents can use the exact bundled faces
+// without depending on a third-party font CDN.
+const FOLIO_TYPE_FONTS = [
+  { family: 'Folio Garamond', file: 'garamond-r.bin', style: 'normal', weight: '400' },
+  { family: 'Folio Garamond', file: 'garamond-i.bin', style: 'italic', weight: '400' },
+  { family: 'Folio Garamond', file: 'garamond-b.bin', style: 'normal', weight: '700' },
+  { family: 'Folio Source', file: 'source-r.bin', style: 'normal', weight: '400' },
+  { family: 'Folio Source', file: 'source-i.bin', style: 'italic', weight: '400' },
+  { family: 'Folio Source', file: 'source-b.bin', style: 'normal', weight: '700' },
+  { family: 'Folio Baskerville', file: 'basker-r.bin', style: 'normal', weight: '400' },
+  { family: 'Folio Baskerville', file: 'basker-i.bin', style: 'italic', weight: '400' },
+  { family: 'Folio Baskerville', file: 'basker-b.bin', style: 'normal', weight: '700' },
+  { family: 'Folio Termes', file: 'termes-r.bin', style: 'normal', weight: '400' },
+  { family: 'Folio Termes', file: 'termes-i.bin', style: 'italic', weight: '400' },
+  { family: 'Folio Termes', file: 'termes-b.bin', style: 'normal', weight: '700' },
+  { family: 'Folio Old Standard', file: 'modern-r.bin', style: 'normal', weight: '400' },
+  { family: 'Folio Old Standard', file: 'modern-i.bin', style: 'italic', weight: '400' },
+  { family: 'Folio Old Standard', file: 'modern-b.bin', style: 'normal', weight: '700' },
+  { family: 'Folio Inter', file: 'inter-r.bin', style: 'normal', weight: '400' },
+  { family: 'Folio Inter', file: 'inter-i.bin', style: 'italic', weight: '400' },
+  { family: 'Folio Inter', file: 'inter-b.bin', style: 'normal', weight: '700' },
+] as const;
+
+const folioFontBytes = new Map<string, Promise<Uint8Array>>();
+
+const loadFolioFontBytes = (file: string) => {
+  let pending = folioFontBytes.get(file);
+  if (!pending) {
+    pending = fetch(`/folio-assets/original/assets/type/${file}`)
+      .then((response) => {
+        if (!response.ok) throw new Error(`Unable to load Folio font: ${file}`);
+        return response.arrayBuffer();
+      })
+      .then((compressed) => gunzipSync(new Uint8Array(compressed)));
+    folioFontBytes.set(file, pending);
+  }
+  return pending;
+};
+
+const mountFolioTypeFonts = async (document: Document) => {
+  if (typeof FontFace === 'undefined' || !document.fonts) return;
+  await Promise.all(
+    FOLIO_TYPE_FONTS.map(async ({ family, file, style, weight }) => {
+      try {
+        const bytes = await loadFolioFontBytes(file);
+        const face = new FontFace(family, bytes, { style, weight });
+        await face.load();
+        document.fonts.add(face);
+      } catch (error) {
+        console.warn(`[Folio] Could not mount font ${file}`, error);
+      }
+    }),
+  );
+};
 
 const getAdditionalBasicFontLinks = () => `
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?${basicGoogleFonts
