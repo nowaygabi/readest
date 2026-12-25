@@ -16,12 +16,12 @@ import type { ViewSettings } from '@/types/book';
 // Page dimensions, running heads, drop caps and optical typesetting remain outside
 // the capabilities of a reflowable EPUB renderer.
 const FOLIO_LAYOUTS = {
-  novel: { label: 'Novel', serifFont: 'Folio Garamond', fontSize: 15.2, lineHeight: 1.26, paragraphMargin: 0, textIndent: 1.2, fullJustification: true, hyphenation: true },
-  essay: { label: 'Essay', serifFont: 'Folio Source', fontSize: 13.07, lineHeight: 1.46, paragraphMargin: 0, textIndent: 1.2, fullJustification: true, hyphenation: true },
-  modern: { label: 'Modern', serifFont: 'Folio Inter', fontSize: 11.87, lineHeight: 1.6, paragraphMargin: 0.5, textIndent: 0, fullJustification: false, hyphenation: false },
-  classic: { label: 'Classic', serifFont: 'Folio Baskerville', fontSize: 11.6, lineHeight: 1.5, paragraphMargin: 0, textIndent: 1.2, fullJustification: true, hyphenation: true },
-  study: { label: 'Study', serifFont: 'Folio Termes', fontSize: 13.33, lineHeight: 1.24, paragraphMargin: 0, textIndent: 1.2, fullJustification: true, hyphenation: true },
-  antique: { label: 'Antique', serifFont: 'Folio Old Standard', fontSize: 13.87, lineHeight: 1.18, paragraphMargin: 0, textIndent: 1.7, fullJustification: true, hyphenation: true },
+  novel: { label: 'Novel', fontFamily: 'Folio Garamond', fontCategory: 'serif', defaultFont: 'Serif', fontSize: 15.2, lineHeight: 1.26, paragraphMargin: 0, textIndent: 1.2, fullJustification: true, hyphenation: true },
+  essay: { label: 'Essay', fontFamily: 'Folio Source', fontCategory: 'serif', defaultFont: 'Serif', fontSize: 13.07, lineHeight: 1.46, paragraphMargin: 0, textIndent: 1.2, fullJustification: true, hyphenation: true },
+  modern: { label: 'Modern', fontFamily: 'Folio Inter', fontCategory: 'sans', defaultFont: 'Sans Serif', fontSize: 11.87, lineHeight: 1.6, paragraphMargin: 0.5, textIndent: 0, fullJustification: false, hyphenation: false },
+  classic: { label: 'Classic', fontFamily: 'Folio Baskerville', fontCategory: 'serif', defaultFont: 'Serif', fontSize: 11.6, lineHeight: 1.5, paragraphMargin: 0, textIndent: 1.2, fullJustification: true, hyphenation: true },
+  study: { label: 'Study', fontFamily: 'Folio Termes', fontCategory: 'serif', defaultFont: 'Serif', fontSize: 13.33, lineHeight: 1.24, paragraphMargin: 0, textIndent: 1.2, fullJustification: true, hyphenation: true },
+  antique: { label: 'Antique', fontFamily: 'Folio Old Standard', fontCategory: 'serif', defaultFont: 'Serif', fontSize: 13.87, lineHeight: 1.18, paragraphMargin: 0, textIndent: 1.7, fullJustification: true, hyphenation: true },
 } as const;
 
 const FONT_SIZE_LIMITS = {
@@ -78,8 +78,8 @@ export const FontLayoutPanel: React.FC<FontLayoutPanelProps> = ({
   useEffect(() => {
     if (!viewSettings) return;
     const matchingPreset = Object.entries(FOLIO_LAYOUTS).find(([, preset]) =>
-      viewSettings.serifFont === preset.serifFont &&
-      viewSettings.defaultFont === 'Serif' &&
+      viewSettings[preset.fontCategory === 'serif' ? 'serifFont' : 'sansSerifFont'] === preset.fontFamily &&
+      viewSettings.defaultFont === preset.defaultFont &&
       viewSettings.defaultFontSize === preset.fontSize &&
       viewSettings.lineHeight === preset.lineHeight &&
       viewSettings.paragraphMargin === preset.paragraphMargin &&
@@ -138,8 +138,9 @@ export const FontLayoutPanel: React.FC<FontLayoutPanelProps> = ({
       const preset = FOLIO_LAYOUTS[presetId as keyof typeof FOLIO_LAYOUTS];
       if (!preset) return;
       const changes: [keyof ViewSettings, ViewSettings[keyof ViewSettings]][] = [
-        ['serifFont', preset.serifFont],
-        ['defaultFont', 'Serif'],
+        [preset.fontCategory === 'serif' ? 'serifFont' : 'sansSerifFont', preset.fontFamily],
+        ['defaultFont', preset.defaultFont],
+        ['fontWeight', 400],
         ['defaultFontSize', preset.fontSize],
         ['lineHeight', preset.lineHeight],
         ['paragraphMargin', preset.paragraphMargin],
