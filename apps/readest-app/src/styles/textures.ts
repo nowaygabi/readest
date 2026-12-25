@@ -50,6 +50,11 @@ export type CustomTextureInfo = Partial<BackgroundTexture> &
 
 export const PREDEFINED_TEXTURES: BackgroundTexture[] = [
   { id: 'none', name: 'None', url: '', loaded: true },
+  // Folio paper studies: compact, tiled samples adapted from the supplied Folio project.
+  { id: 'folio-bright', name: 'Folio · Bright paper', url: '/images/folio-paper/bright.webp', loaded: true },
+  { id: 'folio-antique', name: 'Folio · Antique paper', url: '/images/folio-paper/antique.webp', loaded: true },
+  { id: 'folio-laid', name: 'Folio · Laid paper', url: '/images/folio-paper/laid.webp', loaded: true },
+  { id: 'folio-news', name: 'Folio · Newsprint', url: '/images/folio-paper/news.webp', loaded: true },
   { id: 'concrete', name: 'Concrete', url: '/images/concrete-texture.png', loaded: true },
   { id: 'paper', name: 'Paper', url: '/images/paper-texture.png', loaded: true },
   { id: 'sand', name: 'Sand', url: '/images/sand-texture.jpg', loaded: true },
