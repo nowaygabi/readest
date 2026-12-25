@@ -20,7 +20,7 @@ const FOLIO_LAYOUTS = {
   essay: { label: 'Essay', serifFont: 'Folio Source', fontSize: 13.07, lineHeight: 1.46, paragraphMargin: 0, textIndent: 1.2, fullJustification: true, hyphenation: true },
   modern: { label: 'Modern', serifFont: 'Folio Inter', fontSize: 11.87, lineHeight: 1.6, paragraphMargin: 0.5, textIndent: 0, fullJustification: false, hyphenation: false },
   classic: { label: 'Classic', serifFont: 'Folio Baskerville', fontSize: 11.6, lineHeight: 1.5, paragraphMargin: 0, textIndent: 1.2, fullJustification: true, hyphenation: true },
-  study: { label: 'Study', serifFont: 'Source Serif 4', fontSize: 13.33, lineHeight: 1.24, paragraphMargin: 0, textIndent: 1.2, fullJustification: true, hyphenation: true },
+  study: { label: 'Study', serifFont: 'Folio Termes', fontSize: 13.33, lineHeight: 1.24, paragraphMargin: 0, textIndent: 1.2, fullJustification: true, hyphenation: true },
   antique: { label: 'Antique', serifFont: 'Folio Old Standard', fontSize: 13.87, lineHeight: 1.18, paragraphMargin: 0, textIndent: 1.7, fullJustification: true, hyphenation: true },
 } as const;
 
