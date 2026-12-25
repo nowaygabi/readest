@@ -1,5 +1,5 @@
 import clsx from 'clsx';
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { TbBoxMargin } from 'react-icons/tb';
 import { RxLineHeight } from 'react-icons/rx';
 import { PiGear } from 'react-icons/pi';
@@ -71,6 +71,26 @@ export const FontLayoutPanel: React.FC<FontLayoutPanelProps> = ({
   const { setSettingsDialogBookKey, setSettingsDialogOpen, setRequestedPanel } = useSettingsStore();
   const viewSettings = getViewSettings(bookKey);
   const view = getView(bookKey);
+
+  // Keep the selector in sync when the panel is reopened or settings are
+  // changed elsewhere. Only mark a preset when all of its defining values
+  // still match; a manual tweak returns the selector to the neutral state.
+  useEffect(() => {
+    if (!viewSettings) return;
+    const matchingPreset = Object.entries(FOLIO_LAYOUTS).find(([, preset]) =>
+      viewSettings.serifFont === preset.serifFont &&
+      viewSettings.defaultFont === 'Serif' &&
+      viewSettings.defaultFontSize === preset.fontSize &&
+      viewSettings.lineHeight === preset.lineHeight &&
+      viewSettings.paragraphMargin === preset.paragraphMargin &&
+      viewSettings.textIndent === preset.textIndent &&
+      viewSettings.fullJustification === preset.fullJustification &&
+      viewSettings.hyphenation === preset.hyphenation &&
+      viewSettings.overrideFont === true &&
+      viewSettings.overrideLayout === true
+    );
+    setFolioPreset(matchingPreset?.[0] ?? '');
+  }, [viewSettings]);
 
   const handleFontSizeChange = useCallback(
     (value: number) => {
