@@ -373,10 +373,23 @@ const getDialogueHighlightStyles = (viewSettings: ViewSettings, themeCode: Theme
 };
 
 const FOLIO_PAPER_TEXTURES: Record<string, string> = {
-  'folio-bright': '/images/folio-paper/bright.webp',
-  'folio-antique': '/images/folio-paper/antique.webp',
-  'folio-laid': '/images/folio-paper/laid.webp',
-  'folio-news': '/images/folio-paper/news.webp',
+  'folio-wove': '/folio-assets/original/assets/paper/wove.webp',
+  'folio-bright': '/folio-assets/original/assets/paper/bright.webp',
+  'folio-antique': '/folio-assets/original/assets/paper/antique.webp',
+  'folio-laid': '/folio-assets/original/assets/paper/laid.webp',
+  'folio-bible': '/folio-assets/original/assets/paper/bible.webp',
+  'folio-news': '/folio-assets/original/assets/paper/news.webp',
+  'folio-coated': '/folio-assets/original/assets/paper/coated.webp',
+  'folio-bamboo': '/folio-assets/original/assets/paper/bamboo.webp',
+  'folio-indigo': '/folio-assets/original/assets/paper/indigo.webp',
+  'folio-letter': '/folio-assets/original/assets/paper/letter.webp',
+  'folio-papyrus': '/folio-assets/original/assets/paper/papyrus.webp',
+  'folio-parchment': '/folio-assets/original/assets/paper/parchment.webp',
+  'folio-bamboo-skin': '/folio-assets/original/assets/paper/bamboo-skin.webp',
+  'folio-indigo-skin': '/folio-assets/original/assets/paper/indigo-skin.webp',
+  'folio-letter-skin': '/folio-assets/original/assets/paper/letter-skin.webp',
+  'folio-papyrus-skin': '/folio-assets/original/assets/paper/papyrus-skin.webp',
+  'folio-parchment-skin': '/folio-assets/original/assets/paper/parchment-skin.webp',
 };
 
 const getColorStyles = (
