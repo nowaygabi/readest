@@ -37,6 +37,37 @@ const cjkGoogleFonts = [
   { family: 'Noto Serif JP', weights: '' },
 ];
 
+const getAdditionalBasicFontFaces = () => `
+  @font-face {
+    font-family: "Folio Serif";
+    src: url("/folio-assets/original/fonts/folio-serif.woff2") format("woff2");
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+  }
+  @font-face {
+    font-family: "Folio Serif";
+    src: url("/folio-assets/original/fonts/folio-serif-italic.woff2") format("woff2");
+    font-style: italic;
+    font-weight: 400;
+    font-display: swap;
+  }
+  @font-face {
+    font-family: "Folio Display";
+    src: url("/folio-assets/original/fonts/folio-display.woff2") format("woff2");
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+  }
+  @font-face {
+    font-family: "Folio Display";
+    src: url("/folio-assets/original/fonts/folio-display-italic.woff2") format("woff2");
+    font-style: italic;
+    font-weight: 400;
+    font-display: swap;
+  }
+`;
+
 const getAdditionalBasicFontLinks = () => `
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?${basicGoogleFonts
     .map(
@@ -169,10 +200,10 @@ export const mountAdditionalFonts = async (document: Document, isCJK = false) =>
 
   // Mount font stylesheets and @font-face rules
   let links = getAdditionalBasicFontLinks();
-  let fontFaces = '';
+  let fontFaces = getAdditionalBasicFontFaces();
 
   if (mountCJKFonts) {
-    fontFaces = getAdditionalCJKFontFaces();
+    fontFaces = `${fontFaces}\\n${getAdditionalCJKFontFaces()}`;
     links = `${links}\n${getAdditionalCJKFontLinks()}`;
   }
 
