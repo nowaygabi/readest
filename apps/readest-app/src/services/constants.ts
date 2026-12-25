@@ -700,6 +700,12 @@ export const SERIF_FONTS = [
   // Original faces bundled with Folio.
   'Folio Serif',
   'Folio Display',
+  'Folio Garamond',
+  'Folio Source',
+  'Folio Baskerville',
+  'Folio Termes',
+  'Folio Old Standard',
+  'Folio Inter',
   // Families used by Folio's typesetting system.
   'GFS Didot',
   'EB Garamond',
