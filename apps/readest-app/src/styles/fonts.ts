@@ -88,9 +88,16 @@ const FOLIO_TYPE_FONTS = [
   { family: 'Folio Old Standard', file: 'modern-r.bin', style: 'normal', weight: '400' },
   { family: 'Folio Old Standard', file: 'modern-i.bin', style: 'italic', weight: '400' },
   { family: 'Folio Old Standard', file: 'modern-b.bin', style: 'normal', weight: '700' },
+  { family: 'Folio Inter', file: 'inter-l.bin', style: 'normal', weight: '300' },
   { family: 'Folio Inter', file: 'inter-r.bin', style: 'normal', weight: '400' },
   { family: 'Folio Inter', file: 'inter-i.bin', style: 'italic', weight: '400' },
   { family: 'Folio Inter', file: 'inter-b.bin', style: 'normal', weight: '700' },
+  { family: 'Folio Inter', file: 'inter-h.bin', style: 'normal', weight: '800' },
+  // Folio uses dedicated Greek faces for these families.
+  { family: 'Folio Source', file: 'didot-r.bin', style: 'normal', weight: '400', unicodeRange: 'U+0370-03FF, U+1F00-1FFF' },
+  { family: 'Folio Baskerville', file: 'didot-r.bin', style: 'normal', weight: '400', unicodeRange: 'U+0370-03FF, U+1F00-1FFF' },
+  { family: 'Folio Termes', file: 'didot-r.bin', style: 'normal', weight: '400', unicodeRange: 'U+0370-03FF, U+1F00-1FFF' },
+  { family: 'Folio Old Standard', file: 'porson-r.bin', style: 'normal', weight: '400', unicodeRange: 'U+0370-03FF, U+1F00-1FFF' },
 ] as const;
 
 const folioFontBytes = new Map<string, Promise<Uint8Array>>();
@@ -120,7 +127,7 @@ const mountFolioTypeFonts = async (document: Document) => {
       try {
         const bytes = await loadFolioFontBytes(file);
         const fontData = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-        const face = new FontFace(family, fontData, { style, weight });
+        const face = new FontFace(family, fontData, { style, weight, ...descriptors });
         await face.load();
         document.fonts.add(face);
       } catch (error) {
