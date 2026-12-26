@@ -1398,30 +1398,42 @@ export const getThemeCode = () => {
   } as ThemeCode;
 };
 
-const FOLIO_HEADING_STYLES: Record<string, { h2: string; h3: string }> = {
+const FOLIO_HEADING_STYLES: Record<string, { h1: string; h2: string; h3: string; opening: string }> = {
   'Folio Garamond': {
+    h1: 'font-family: "Folio Display", "Folio Garamond", serif; font-size: 2.6em; font-weight: 400; line-height: 1.08; letter-spacing: 0.01em; text-align: center; margin-block: 0.2em 2.6em;',
     h2: 'font-size: 1em; font-style: italic; font-weight: 400; margin-block: 2em 1em;',
     h3: 'font-size: 1em; font-style: italic; font-weight: 400; margin-block: 1em;',
+    opening: '',
   },
   'Folio Source': {
+    h1: 'font-size: 3em; font-weight: 700; line-height: 1.08; text-align: left; margin-block: 0.12em 2.6em;',
     h2: 'font-size: 1.18em; font-weight: 700; margin-block: 1em 0;',
     h3: 'font-size: 1em; font-weight: 700; margin-block: 1em 0;',
+    opening: '',
   },
   'Folio Inter': {
+    h1: 'font-size: 3.2em; font-weight: 800; line-height: 1.08; text-align: left; margin-block: 0.1em 2em;',
     h2: 'font-size: 1.04em; font-weight: 700; margin-block: 1em 0;',
     h3: 'font-size: 1em; font-weight: 700; margin-block: 1em 0;',
+    opening: '',
   },
   'Folio Baskerville': {
+    h1: 'font-size: 2em; font-weight: 400; letter-spacing: 0.08em; text-transform: uppercase; text-align: center; margin-block: 0.16em 2em;',
     h2: 'font-size: 0.9em; font-weight: 400; letter-spacing: 0.08em; text-transform: uppercase; margin-block: 2em 1em;',
     h3: 'font-size: 1em; font-style: italic; font-weight: 400; margin-block: 1em;',
+    opening: 'float: left; font-size: 2.8em; line-height: 0.82; padding: 0.08em 0.12em 0 0; font-weight: 400;',
   },
   'Folio Termes': {
+    h1: 'font-size: 2.4em; font-weight: 700; line-height: 1.08; text-align: left; margin-block: 0.12em 1.4em;',
     h2: 'font-size: 1.02em; font-weight: 700; margin-block: 1em 0;',
     h3: 'font-size: 1em; font-style: italic; font-weight: 400; margin-block: 1em 0;',
+    opening: '',
   },
   'Folio Old Standard': {
+    h1: 'font-size: 2em; font-weight: 400; letter-spacing: 0.07em; text-transform: uppercase; text-align: center; margin-block: 0.16em 1.8em;',
     h2: 'font-size: 1.04em; font-weight: 400; letter-spacing: 0.07em; text-transform: uppercase; margin-block: 2em 1em;',
     h3: 'font-size: 1em; font-weight: 400; letter-spacing: 0.07em; margin-block: 2em 1em;',
+    opening: 'font-variant: small-caps; letter-spacing: 0.04em;',
   },
 };
 
@@ -1447,12 +1459,19 @@ const getFolioHeadingStyles = (viewSettings: ViewSettings) => {
       .map((rule) => `${rule} !important;`)
       .join('\n      ');
   return `
+    html body h1 {
+      ${important(style.h1)}
+    }
     html body h2 {
       ${important(style.h2)}
     }
     html body h3 {
       ${important(style.h3)}
     }
+    ${style.opening ? `
+    html body h1 + p::first-letter {
+      ${important(style.opening)}
+    }` : ''}
   `;
 };
 
