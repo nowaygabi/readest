@@ -1420,19 +1420,20 @@ const FoliateViewer: React.FC<{
       viewSettings.defaultFont === 'Sans Serif'
         ? viewSettings.sansSerifFont
         : viewSettings.serifFont;
-    const folioMeasureRatios: Record<string, number> = {
-      'Folio Garamond': 95 / 129,
-      'Folio Source': 100 / 138,
-      'Folio Inter': 97 / 142,
-      'Folio Baskerville': 91 / 126,
-      'Folio Termes': 102 / 148,
-      'Folio Old Standard': 93 / 126,
+    const folioPageRatios: Record<string, { measure: number; top: number; bottom: number }> = {
+      'Folio Garamond': { measure: 95 / 129, top: 13 / 198, bottom: 33 / 198 },
+      'Folio Source': { measure: 100 / 138, top: 13 / 212, bottom: 35 / 212 },
+      'Folio Inter': { measure: 97 / 142, top: 13 / 210, bottom: 37 / 210 },
+      'Folio Baskerville': { measure: 91 / 126, top: 13 / 196, bottom: 33 / 196 },
+      'Folio Termes': { measure: 102 / 148, top: 13 / 215, bottom: 28 / 215 },
+      'Folio Old Standard': { measure: 93 / 126, top: 13 / 196, bottom: 33 / 196 },
     };
-    const folioMeasureRatio =
-      !viewSettings.vertical && !bookData?.isFixedLayout &&
+    const folioPageRatio =
+      !viewSettings.vertical && !viewSettings.scrolled && !bookData?.isFixedLayout &&
       viewSettings.overrideLayout && !viewSettings.useBookLayout
-        ? folioMeasureRatios[folioFont]
+        ? folioPageRatios[folioFont]
         : undefined;
+    const folioMeasureRatio = folioPageRatio?.measure;
     const folioAvailableWidth = Math.max(
       0,
       window.innerWidth - baseLeftInset - baseRightInset,
@@ -1450,21 +1451,34 @@ const FoliateViewer: React.FC<{
     // Preserve gridInsets.top and gridInsets.bottom while dividing out
     // foliate-js's 1.5x vertical margin multiplier so effective padding is
     // gridInsets + viewInsets * 1.5, leaving horizontal mode unchanged.
-    const topMargin = viewSettings.vertical
+    const baseTopMargin = viewSettings.vertical
       ? gridInsets.top / 1.5 + viewInsets.top
       : (showTopHeader ? insets.top : viewInsets.top) + moreTopInset;
+    // Folio reserves a consistent top and bottom page margin in print. Apply
+    // those proportions to the mobile page height, but never reduce the
+    // larger safe-area, header, footer, or system-UI clearance already needed.
+    const folioAvailableHeight = Math.max(0, window.innerHeight);
+    const folioExtraTop = folioPageRatio
+      ? Math.max(0, folioAvailableHeight * folioPageRatio.top - baseTopMargin)
+      : 0;
+    const topMargin = baseTopMargin + folioExtraTop;
     // On iPhone Duo the horizontal safe-area insets are applied to the viewer
     // container itself (see the render below), not folded into these margins:
     // the paginator treats a horizontal margin as a gutter and puts only half
     // of it (a quarter in two-column mode) on the outer edge, which left text
     // under the side status strip (#6307). Elsewhere they stay in the margins.
     const rightMargin = baseRightInset + moreRightInset + folioExtraRight;
-    const bottomMargin = Math.max(
+    const baseBottomMargin =
       (viewSettings.vertical
         ? gridInsets.bottom / 1.5 + viewInsets.bottom
         : showBottomFooter
           ? insets.bottom
-          : viewInsets.bottom) + moreBottomInset,
+          : viewInsets.bottom) + moreBottomInset;
+    const folioExtraBottom = folioPageRatio
+      ? Math.max(0, folioAvailableHeight * folioPageRatio.bottom - baseBottomMargin)
+      : 0;
+    const bottomMargin = Math.max(
+      baseBottomMargin + folioExtraBottom,
       drawingDock?.bottom ?? 0,
     );
     const leftMargin = baseLeftInset + moreLeftInset + folioExtraLeft;
