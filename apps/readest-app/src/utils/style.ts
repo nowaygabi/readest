@@ -1421,7 +1421,7 @@ const FOLIO_HEADING_STYLES: Record<string, { h1: string; h2: string; h3: string;
     h1: 'font-size: 2em; font-weight: 400; letter-spacing: 0.08em; text-transform: uppercase; text-align: center; margin-block: 0.16em 2em;',
     h2: 'font-size: 0.9em; font-weight: 400; letter-spacing: 0.08em; text-transform: uppercase; margin-block: 2em 1em;',
     h3: 'font-size: 1em; font-style: italic; font-weight: 400; margin-block: 1em;',
-    opening: 'float: left; font-size: 2.8em; line-height: 0.82; padding: 0.08em 0.12em 0 0; font-weight: 400;',
+    opening: 'float: left; font-size: 3.6em; line-height: 0.82; padding: 0.08em 0.12em 0 0; font-weight: 400;',
   },
   'Folio Termes': {
     h1: 'font-size: 2.4em; font-weight: 700; line-height: 1.08; text-align: left; margin-block: 0.12em 1.4em;',
@@ -1433,7 +1433,7 @@ const FOLIO_HEADING_STYLES: Record<string, { h1: string; h2: string; h3: string;
     h1: 'font-size: 2em; font-weight: 400; letter-spacing: 0.07em; text-transform: uppercase; text-align: center; margin-block: 0.16em 1.8em;',
     h2: 'font-size: 1.04em; font-weight: 400; letter-spacing: 0.07em; text-transform: uppercase; margin-block: 2em 1em;',
     h3: 'font-size: 1em; font-weight: 400; letter-spacing: 0.07em; margin-block: 2em 1em;',
-    opening: 'font-variant: small-caps; letter-spacing: 0.04em;',
+    opening: 'float: left; font-size: 3.4em; line-height: 0.82; padding: 0.08em 0.12em 0 0; font-weight: 400;',
   },
 };
 
@@ -1468,7 +1468,12 @@ const getFolioHeadingStyles = (viewSettings: ViewSettings) => {
     html body h3 {
       ${important(style.h3)}
     }
+    /* Folio does not indent the first paragraph after a section heading. */
+    html body :is(h1, h2, h3) + p {
+      text-indent: 0 !important;
+    }
     ${style.opening ? `
+    /* Chapter-opening initials are limited to the first paragraph after h1. */
     html body h1 + p::first-letter {
       ${important(style.opening)}
     }` : ''}
