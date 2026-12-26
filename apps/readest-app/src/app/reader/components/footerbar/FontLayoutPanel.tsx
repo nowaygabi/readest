@@ -13,8 +13,8 @@ import Slider from '@/components/Slider';
 import type { ViewSettings } from '@/types/book';
 
 // Values are mapped from Folio's six named book styles (js/type/styles.js).
-// Page dimensions, running heads, drop caps and optical typesetting remain outside
-// the capabilities of a reflowable EPUB renderer.
+// The reader also applies each style's text-measure proportion responsively;
+// print-only running heads, drop caps and optical typesetting are separate work.
 const FOLIO_LAYOUTS = {
   novel: { label: 'Novel', fontFamily: 'Folio Garamond', fontCategory: 'serif', defaultFont: 'Serif', fontSize: 15.2, lineHeight: 1.26, paragraphMargin: 0, textIndent: 1.2, fullJustification: true, hyphenation: true },
   essay: { label: 'Essay', fontFamily: 'Folio Source', fontCategory: 'serif', defaultFont: 'Serif', fontSize: 13.07, lineHeight: 1.46, paragraphMargin: 0, textIndent: 1.2, fullJustification: true, hyphenation: true },
@@ -228,7 +228,7 @@ export const FontLayoutPanel: React.FC<FontLayoutPanelProps> = ({
             <option key={id} value={id}>{preset.label}</option>
           ))}
         </select>
-        <p className='text-xs text-base-content/60'>Applies Folio's font, size, spacing, indentation, justification and hyphenation settings.</p>
+        <p className='text-xs text-base-content/60'>Applies Folio's typography, spacing, indentation, justification, hyphenation and responsive text measure.</p>
       </div>
       <div className='flex w-full items-center justify-between gap-x-6'>
         <Slider
