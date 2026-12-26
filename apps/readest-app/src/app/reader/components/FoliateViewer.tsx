@@ -1413,6 +1413,35 @@ const FoliateViewer: React.FC<{
       : showLeftFooter
         ? Math.max(0, 16 - baseLeftInset)
         : 0;
+    // Folio's print styles keep a deliberately narrower measure than the
+    // paper. Recreate that proportion as responsive side margins on a phone,
+    // while retaining the reader's safe-area and UI insets.
+    const folioFont =
+      viewSettings.defaultFont === 'Sans Serif'
+        ? viewSettings.sansSerifFont
+        : viewSettings.serifFont;
+    const folioMeasureRatios: Record<string, number> = {
+      'Folio Garamond': 95 / 129,
+      'Folio Source': 100 / 138,
+      'Folio Inter': 97 / 142,
+      'Folio Baskerville': 91 / 126,
+      'Folio Termes': 102 / 148,
+      'Folio Old Standard': 93 / 126,
+    };
+    const folioMeasureRatio =
+      !viewSettings.vertical && !bookData?.isFixedLayout &&
+      viewSettings.overrideLayout && !viewSettings.useBookLayout
+        ? folioMeasureRatios[folioFont]
+        : undefined;
+    const folioAvailableWidth = Math.max(
+      0,
+      window.innerWidth - baseLeftInset - baseRightInset,
+    );
+    const folioSideMargin = folioMeasureRatio
+      ? (folioAvailableWidth * (1 - folioMeasureRatio)) / 2
+      : 0;
+    const folioExtraLeft = Math.max(0, folioSideMargin - baseLeftInset);
+    const folioExtraRight = Math.max(0, folioSideMargin - baseRightInset);
     // The drawing dock stays up for the whole drawing session, so the text
     // makes room for it instead of running underneath.
     const drawingDock = viewState?.drawingEnabled ? getDrawingDockClearance(gridInsets) : null;
@@ -1429,7 +1458,7 @@ const FoliateViewer: React.FC<{
     // the paginator treats a horizontal margin as a gutter and puts only half
     // of it (a quarter in two-column mode) on the outer edge, which left text
     // under the side status strip (#6307). Elsewhere they stay in the margins.
-    const rightMargin = baseRightInset + moreRightInset;
+    const rightMargin = baseRightInset + moreRightInset + folioExtraRight;
     const bottomMargin = Math.max(
       (viewSettings.vertical
         ? gridInsets.bottom / 1.5 + viewInsets.bottom
@@ -1438,7 +1467,7 @@ const FoliateViewer: React.FC<{
           : viewInsets.bottom) + moreBottomInset,
       drawingDock?.bottom ?? 0,
     );
-    const leftMargin = baseLeftInset + moreLeftInset;
+    const leftMargin = baseLeftInset + moreLeftInset + folioExtraLeft;
     viewRef.current?.renderer.setAttribute('margin-top', `${topMargin}px`);
     viewRef.current?.renderer.setAttribute('margin-right', `${rightMargin}px`);
     viewRef.current?.renderer.setAttribute('margin-bottom', `${bottomMargin}px`);
