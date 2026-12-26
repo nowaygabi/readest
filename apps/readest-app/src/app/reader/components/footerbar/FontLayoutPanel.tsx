@@ -16,12 +16,12 @@ import type { ViewSettings } from '@/types/book';
 // The reader also applies each style's text-measure proportion responsively;
 // print-only running heads, drop caps and optical typesetting are separate work.
 const FOLIO_LAYOUTS = {
-  novel: { label: 'Novel', fontFamily: 'Folio Garamond', fontCategory: 'serif', defaultFont: 'Serif', fontSize: 15.2, lineHeight: 1.26, paragraphMargin: 0, textIndent: 1.2, fullJustification: true, hyphenation: true },
-  essay: { label: 'Essay', fontFamily: 'Folio Source', fontCategory: 'serif', defaultFont: 'Serif', fontSize: 13.07, lineHeight: 1.46, paragraphMargin: 0, textIndent: 1.2, fullJustification: true, hyphenation: true },
-  modern: { label: 'Modern', fontFamily: 'Folio Inter', fontCategory: 'sans', defaultFont: 'Sans Serif', fontSize: 11.87, lineHeight: 1.6, paragraphMargin: 0.5, textIndent: 0, fullJustification: false, hyphenation: false },
-  classic: { label: 'Classic', fontFamily: 'Folio Baskerville', fontCategory: 'serif', defaultFont: 'Serif', fontSize: 11.6, lineHeight: 1.5, paragraphMargin: 0, textIndent: 1.2, fullJustification: true, hyphenation: true },
-  study: { label: 'Study', fontFamily: 'Folio Termes', fontCategory: 'serif', defaultFont: 'Serif', fontSize: 13.33, lineHeight: 1.24, paragraphMargin: 0, textIndent: 1.2, fullJustification: true, hyphenation: true },
-  antique: { label: 'Antique', fontFamily: 'Folio Old Standard', fontCategory: 'serif', defaultFont: 'Serif', fontSize: 13.87, lineHeight: 1.18, paragraphMargin: 0, textIndent: 1.7, fullJustification: true, hyphenation: true },
+  novel: { label: 'Novel', fontFamily: 'Folio Garamond', fontCategory: 'serif', defaultFont: 'Serif', fontSize: 15.2, lineHeight: 1.26, paragraphMargin: 0, wordSpacing: 3.8, textIndent: 1.2, fullJustification: true, hyphenation: true },
+  essay: { label: 'Essay', fontFamily: 'Folio Source', fontCategory: 'serif', defaultFont: 'Serif', fontSize: 13.07, lineHeight: 1.46, paragraphMargin: 0, wordSpacing: 3.27, textIndent: 1.2, fullJustification: true, hyphenation: true },
+  modern: { label: 'Modern', fontFamily: 'Folio Inter', fontCategory: 'sans', defaultFont: 'Sans Serif', fontSize: 11.87, lineHeight: 1.6, paragraphMargin: 0.5, wordSpacing: 2.97, textIndent: 0, fullJustification: false, hyphenation: false },
+  classic: { label: 'Classic', fontFamily: 'Folio Baskerville', fontCategory: 'serif', defaultFont: 'Serif', fontSize: 11.6, lineHeight: 1.5, paragraphMargin: 0, wordSpacing: 2.9, textIndent: 1.2, fullJustification: true, hyphenation: true },
+  study: { label: 'Study', fontFamily: 'Folio Termes', fontCategory: 'serif', defaultFont: 'Serif', fontSize: 13.33, lineHeight: 1.24, paragraphMargin: 0, wordSpacing: 3.33, textIndent: 1.2, fullJustification: true, hyphenation: true },
+  antique: { label: 'Antique', fontFamily: 'Folio Old Standard', fontCategory: 'serif', defaultFont: 'Serif', fontSize: 13.87, lineHeight: 1.18, paragraphMargin: 0, wordSpacing: 3.47, textIndent: 1.7, fullJustification: true, hyphenation: true },
 } as const;
 
 const FONT_SIZE_LIMITS = {
@@ -83,6 +83,7 @@ export const FontLayoutPanel: React.FC<FontLayoutPanelProps> = ({
       viewSettings.defaultFontSize === preset.fontSize &&
       viewSettings.lineHeight === preset.lineHeight &&
       viewSettings.paragraphMargin === preset.paragraphMargin &&
+      viewSettings.wordSpacing === preset.wordSpacing &&
       viewSettings.textIndent === preset.textIndent &&
       viewSettings.fullJustification === preset.fullJustification &&
       viewSettings.hyphenation === preset.hyphenation &&
@@ -144,6 +145,8 @@ export const FontLayoutPanel: React.FC<FontLayoutPanelProps> = ({
         ['defaultFontSize', preset.fontSize],
         ['lineHeight', preset.lineHeight],
         ['paragraphMargin', preset.paragraphMargin],
+        // Folio's base composition uses a 0.25em word space; Readest stores it in CSS px.
+        ['wordSpacing', preset.wordSpacing],
         ['textIndent', preset.textIndent],
         ['letterSpacing', 0],
         ['wordSpacing', 0],
