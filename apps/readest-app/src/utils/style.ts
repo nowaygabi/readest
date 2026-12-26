@@ -1459,6 +1459,17 @@ const getFolioHeadingStyles = (viewSettings: ViewSettings) => {
       .map((rule) => `${rule} !important;`)
       .join('\n      ');
   return `
+    /* Folio's typesetting lets opening and closing punctuation sit slightly
+       outside the measure. CSS support varies by engine, so this remains a
+       progressive enhancement over the existing end-of-line hanging rule. */
+    html body,
+    html body p,
+    html body blockquote,
+    html body dd {
+      hanging-punctuation: first allow-end last !important;
+      font-kerning: normal;
+      font-variant-ligatures: common-ligatures;
+    }
     html body h1 {
       ${important(style.h1)}
     }
