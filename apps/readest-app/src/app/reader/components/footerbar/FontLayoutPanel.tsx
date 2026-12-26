@@ -178,7 +178,6 @@ export const FontLayoutPanel: React.FC<FontLayoutPanelProps> = ({
         ['wordSpacing', preset.wordSpacing],
         ['textIndent', preset.textIndent],
         ['letterSpacing', 0],
-        ['wordSpacing', 0],
         ['fullJustification', preset.fullJustification],
         ['hyphenation', preset.hyphenation],
         ['overrideFont', true],
