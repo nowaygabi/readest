@@ -95,10 +95,30 @@ export const FontLayoutPanel: React.FC<FontLayoutPanelProps> = ({
   }, [viewSettings]);
 
   const handleFontSizeChange = useCallback(
-    (value: number) => {
-      saveViewSettings(envConfig, bookKey, 'defaultFontSize', value);
+    async (value: number) => {
+      const preset = FOLIO_LAYOUTS[folioPreset as keyof typeof FOLIO_LAYOUTS];
+      if (preset && preset.fontSize > 0) {
+        // Folio tightens leading slightly as type grows, while keeping its
+        // word space proportional to the em size. Preserve both relationships
+        // when the reader adjusts the preset's font-size slider.
+        const sizeScale = value / preset.fontSize;
+        const leadingScale = sizeScale > 1 ? 1 - (sizeScale - 1) * 0.14 : 1;
+        await saveViewSettings(
+          envConfig,
+          bookKey,
+          'lineHeight',
+          preset.lineHeight * leadingScale,
+        );
+        await saveViewSettings(
+          envConfig,
+          bookKey,
+          'wordSpacing',
+          preset.wordSpacing * sizeScale,
+        );
+      }
+      await saveViewSettings(envConfig, bookKey, 'defaultFontSize', value);
     },
-    [envConfig, bookKey],
+    [envConfig, bookKey, folioPreset],
   );
 
   const handleMarginChange = useCallback(
