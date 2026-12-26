@@ -1438,10 +1438,10 @@ const FOLIO_HEADING_STYLES: Record<string, { h1: string; h2: string; h3: string;
 };
 
 /**
- * Folio's six book styles include a consistent hierarchy for second- and
- * third-level headings. EPUB publisher styles are deliberately superseded
- * only while a Folio preset is active; the user's own stylesheet is appended
- * afterwards and can still make intentional adjustments.
+ * Recreates the six Folio styles' chapter-title and heading hierarchy, plus
+ * the opening-paragraph treatment where the print style calls for one.
+ * Publisher heading rules are superseded only while a Folio preset is active;
+ * the user's own stylesheet is appended afterwards.
  */
 const getFolioHeadingStyles = (viewSettings: ViewSettings) => {
   if (!viewSettings.overrideLayout || viewSettings.useBookLayout) return '';
