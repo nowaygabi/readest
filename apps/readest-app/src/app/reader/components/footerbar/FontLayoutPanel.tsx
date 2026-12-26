@@ -96,7 +96,16 @@ export const FontLayoutPanel: React.FC<FontLayoutPanelProps> = ({
 
   const handleFontSizeChange = useCallback(
     async (value: number) => {
-      const preset = FOLIO_LAYOUTS[folioPreset as keyof typeof FOLIO_LAYOUTS];
+      const currentSettings = getViewSettings(bookKey);
+      const preset = currentSettings
+        ? Object.values(FOLIO_LAYOUTS).find(
+            (candidate) =>
+              currentSettings.defaultFont === candidate.defaultFont &&
+              currentSettings[
+                candidate.fontCategory === 'serif' ? 'serifFont' : 'sansSerifFont'
+              ] === candidate.fontFamily,
+          )
+        : undefined;
       if (preset && preset.fontSize > 0) {
         // Folio tightens leading slightly as type grows, while keeping its
         // word space proportional to the em size. Preserve both relationships
@@ -118,7 +127,7 @@ export const FontLayoutPanel: React.FC<FontLayoutPanelProps> = ({
       }
       await saveViewSettings(envConfig, bookKey, 'defaultFontSize', value);
     },
-    [envConfig, bookKey, folioPreset],
+    [envConfig, bookKey, getViewSettings],
   );
 
   const handleMarginChange = useCallback(
