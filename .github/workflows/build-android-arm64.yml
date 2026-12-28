@@ -114,8 +114,6 @@ jobs:
           source = gradle.read_text()
           if "signingConfigs.create(\"release\")" in source or 'create("release")' in source:
               raise SystemExit("Release signing config already exists; refusing to patch twice")
-          if "import java.io.FileInputStream" not in source:
-              source = "import java.io.FileInputStream\\n" + source
           config = """
           signingConfigs {
               create("release") {
