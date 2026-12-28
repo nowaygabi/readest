@@ -130,14 +130,14 @@ jobs:
           }
 
           """
-          if not re.search(r"\\bbuildTypes\\s*\\{", source):
+          if not re.search(r"\bbuildTypes\s*\{", source):
               raise SystemExit("Could not find buildTypes block in generated Gradle file")
-          source = re.sub(r"(\\bbuildTypes\\s*\\{)", config + r"\\1", source, count=1)
-          release = re.search(r'getByName\\("release"\\)\\s*\\{', source)
+          source = re.sub(r"(\bbuildTypes\s*\{)", config + r"\1", source, count=1)
+          release = re.search(r'getByName\("release"\)\s*\{', source)
           if not release:
               raise SystemExit('Could not find getByName("release") block in generated Gradle file')
           pos = release.end()
-          source = source[:pos] + '\\n        signingConfig = signingConfigs.getByName("release")' + source[pos:]
+          source = source[:pos] + '\n        signingConfig = signingConfigs.getByName("release")' + source[pos:]
           gradle.write_text(source)
           PY
           cat > src-tauri/gen/android/keystore.properties <<EOF
