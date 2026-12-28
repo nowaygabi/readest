@@ -11,6 +11,7 @@ on:
       - 'apps/readest-app/src/services/sync/providers/gdrive/GoogleDriveProvider.ts'
       - 'apps/readest-app/src/services/translators/providers/azureShared.ts'
       - 'apps/readest-app/src/__tests__/services/translators/providers.test.ts'
+      - 'apps/readest-app/package.json'
       - '.github/workflows/build-android-arm64.yml'
 
 permissions:
