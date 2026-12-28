@@ -72,6 +72,28 @@ jobs:
             cp -R "$dir/." "src-tauri/gen/android/app/src/main/res/$(basename "$dir")/"
           done
 
+      - name: Set monotonically increasing Android version code
+        working-directory: apps/readest-app
+        env:
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const version = JSON.parse(fs.readFileSync('package.json', 'utf8')).version;
+          const match = /^(\\d+)\\.(\\d+)\\.(\\d+)$/.exec(version);
+          if (!match) throw new Error(`Unsupported app version: ${version}`);
+          const [, major, minor, patch] = match.map(Number);
+          const versionCode = major * 1_000_000 + minor * 1_000 + patch + Number(process.env.GITHUB_RUN_NUMBER);
+          if (!Number.isSafeInteger(versionCode) || versionCode < 1 || versionCode > 2_100_000_000) {
+            throw new Error(`Invalid Android versionCode: ${versionCode}`);
+          }
+          fs.writeFileSync(
+            'src-tauri/gen/android/app/tauri.properties',
+            `tauri.android.versionName=${version}\\ntauri.android.versionCode=${versionCode}\\n`,
+          );
+          console.log(`Android versionName=${version}, versionCode=${versionCode}`);
+          NODE
+
       - name: Add adaptive icon background resource
         working-directory: apps/readest-app
         run: |
