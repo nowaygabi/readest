@@ -10,6 +10,8 @@
 import type { TTSWordBoundary } from '@/libs/edgeTTS';
 import { getAIFetch } from '@/services/ai/utils/httpFetch';
 import type { CustomTTSService } from '@/types/customTTS';
+import { withCustomHeaders } from '@/utils/customHeaders';
+import { withExtraBody } from '@/utils/extraBody';
 import { MULTILINGUAL_LANG, type TTSVoice, type TTSVoicesGroup } from '../types';
 import {
   type SpeechProvider,
@@ -126,6 +128,7 @@ interface ListedVoice {
   lang?: string;
   /** What the picker shows, when the service names the voice apart from its id. */
   label?: string;
+  gender?: TTSVoice['gender'];
 }
 
 // Kokoro names a voice by language and gender (`zf_xiaobei`: Mandarin, female).
@@ -141,8 +144,16 @@ const KOKORO_LANGS: Record<string, string> = {
   z: 'zh-CN',
 };
 
-// A Kokoro name's gender letter; other services do not say.
-const voiceGender = ({ name }: ListedVoice): TTSVoice['gender'] => {
+const parseGender = (value: unknown): TTSVoice['gender'] => {
+  if (typeof value !== 'string') return undefined;
+  const normalized = value.trim().toLowerCase();
+  return normalized === 'female' || normalized === 'male' ? normalized : undefined;
+};
+
+// A voice's gender: the one the service states, else the one a Kokoro name
+// carries, else unknown.
+const voiceGender = ({ name, gender }: ListedVoice): TTSVoice['gender'] => {
+  if (gender) return gender;
   const letter = name.match(/^[a-z]([fm])_/)?.[1];
   return letter ? (letter === 'f' ? 'female' : 'male') : undefined;
 };
@@ -152,34 +163,56 @@ const voiceGender = ({ name }: ListedVoice): TTSVoice['gender'] => {
 const voiceLang = ({ name, lang }: ListedVoice): string =>
   lang ?? (/^[a-z][fm]_/.test(name) ? KOKORO_LANGS[name[0]!] : undefined) ?? MULTILINGUAL_LANG;
 
-// `{ voices: [...] }` of names (Kokoro-FastAPI) or of `{ id, name, lang }`
-// objects (`language` also read; ElevenLabs' id is `voice_id`). An object's id
-// is spoken with, its name shown.
+// `{ voices: [...] }` of names (Kokoro-FastAPI) or of `{ id, name, lang, gender }`
+// objects (`language` also read; ElevenLabs' id is `voice_id` and its gender is
+// under `labels.gender`). An object's id is spoken with, its name shown.
 const parseVoiceList = (body: unknown): ListedVoice[] => {
   const list = (body as { voices?: unknown } | null)?.voices;
   if (!Array.isArray(list)) return [];
   return list.flatMap((item: unknown) => {
     if (typeof item === 'string') return [{ name: item }];
-    const { id, voice_id, name, lang, language } = (item ?? {}) as Record<string, unknown>;
+    const { id, voice_id, name, lang, language, gender, labels } = (item ?? {}) as Record<
+      string,
+      unknown
+    >;
     const voice = [id, voice_id, name].find((v): v is string => typeof v === 'string');
     if (!voice) return [];
     const stated = typeof lang === 'string' ? lang : typeof language === 'string' ? language : '';
     const label = typeof name === 'string' && name.trim() ? name.trim() : undefined;
-    return [{ name: voice, ...(stated && { lang: stated }), ...(label && { label }) }];
+    const statedGender =
+      parseGender(gender) ?? parseGender((labels as { gender?: unknown } | null)?.gender);
+    return [
+      {
+        name: voice,
+        ...(stated && { lang: stated }),
+        ...(label && { label }),
+        ...(statedGender && { gender: statedGender }),
+      },
+    ];
   });
 };
 
 const STANDARD_VOICES: ListedVoice[] = OPENAI_TTS_VOICES.map((name) => ({ name }));
 
-// ElevenLabs knows none of OpenAI's names; its premade voices speak for any
-// account, so they stand in when its list can't be read (a key without access
-// to voices, offline).
+// ElevenLabs knows none of OpenAI's names, so these stand in when its list
+// can't be read (a key without access to voices, offline). They replace the
+// premade Sarah, George, Alice and Brian, which expire on December 31, 2026,
+// and need a paid plan.
 const ELEVENLABS_VOICES: ListedVoice[] = [
-  { name: 'EXAVITQu4vr4xnSDxMaL', label: 'Sarah - Mature, Reassuring, Confident' },
-  { name: 'JBFqnCBsd6RMkjVDRZzb', label: 'George - Warm, Captivating Storyteller' },
-  { name: 'Xb7hH8MSUJpSbSDYk0k2', label: 'Alice - Clear, Engaging Educator' },
-  { name: 'nPczCjzI2devNBz1zQrb', label: 'Brian - Deep, Resonant and Comforting' },
+  { name: 'OZ0L6eISlOejga3XjDFt', label: 'Talia - Warm Soft Guide' },
+  { name: '6WwXjDDEMyNmFG95zycZ', label: 'Eldrin - Crisp British Baritone' },
+  { name: 'BFd5oBc2DDna33pSi4Gf', label: 'Alicia - Polished Global Anchor' },
+  { name: '8dEUmyPMdDdK91vboYih', label: 'Sawyer - Midnight Storyteller' },
 ];
+
+// The premade voices this list offered before, each with ElevenLabs' own
+// replacement. Used only when the old voice is no longer offered.
+const ELEVENLABS_REPLACEMENTS: Record<string, string> = {
+  EXAVITQu4vr4xnSDxMaL: 'OZ0L6eISlOejga3XjDFt',
+  JBFqnCBsd6RMkjVDRZzb: '6WwXjDDEMyNmFG95zycZ',
+  Xb7hH8MSUJpSbSDYk0k2: 'BFd5oBc2DDna33pSi4Gf',
+  nPczCjzI2devNBz1zQrb: '8dEUmyPMdDdK91vboYih',
+};
 
 const standardVoices = (service: CustomTTSService) =>
   isElevenLabsService(service) ? ELEVENLABS_VOICES : STANDARD_VOICES;
@@ -195,7 +228,7 @@ const requestVoiceList = async (service: CustomTTSService): Promise<ListedVoice[
   const timer = setTimeout(() => controller.abort(), VOICE_LIST_TIMEOUT_MS);
   try {
     const res = await getAIFetch()(voicesEndpoint(service), {
-      headers: authHeaders(service),
+      headers: withCustomHeaders(authHeaders(service), service.customHeaders),
       signal: controller.signal,
     });
     if (!res.ok) return res.status === 404 || res.status === 405 ? standardVoices(service) : null;
@@ -400,7 +433,7 @@ export class OpenAICompatibleSpeechProvider implements SpeechProvider {
     if (typed?.length) return typed.map((name) => ({ name }));
     if (isMiMoService(service)) return MIMO_VOICES;
     if (isFishService(service)) return FISH_VOICES;
-    const key = `${service.id} ${service.baseUrl}`;
+    const key = JSON.stringify([service.id, service.baseUrl, service.customHeaders]);
     const known = this.#lists.get(key);
     if (known) return known;
     const listed = await requestVoiceList(service);
@@ -438,15 +471,24 @@ export class OpenAICompatibleSpeechProvider implements SpeechProvider {
     }));
   }
 
+  replacementVoiceId(voiceId: string): string | undefined {
+    const resolved = this.#resolve(voiceId);
+    if (!resolved || !isElevenLabsService(resolved.service)) return undefined;
+    const replacement = ELEVENLABS_REPLACEMENTS[resolved.voice];
+    return replacement && customVoiceId(resolved.service.id, replacement);
+  }
+
   cacheScope(req: SpeechSynthesisRequest): string {
     const service = this.#resolve(req.voice)?.service;
-    // Only a non-MP3 format joins the key, so existing MP3 caches stay valid.
+    // Only a non-MP3 format and extra fields join the key, so existing MP3
+    // caches stay valid.
     const format = service?.responseFormat;
     return JSON.stringify([
       service?.baseUrl,
       service?.model,
       service?.instructions,
       ...(format && format !== 'mp3' ? [format] : []),
+      ...(service?.extraBody ? [service.extraBody] : []),
     ]);
   }
 
@@ -497,18 +539,25 @@ export class OpenAICompatibleSpeechProvider implements SpeechProvider {
         );
       const res = await getAIFetch()(speechEndpoint(service, encodeURIComponent(voice)), {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...authHeaders(service),
-          // Fish's own route names its model without the `fish-audio/` prefix.
-          ...(isFish && { model: service.model.replace(/^fish-audio\//, '') }),
-        },
+        headers: withCustomHeaders(
+          {
+            'Content-Type': 'application/json',
+            ...authHeaders(service),
+            // Fish's own route names its model without the `fish-audio/` prefix.
+            ...(isFish && { model: service.model.replace(/^fish-audio\//, '') }),
+          },
+          service.customHeaders,
+        ),
         body: JSON.stringify(
-          isFish
-            ? { text, reference_id: voice, format: 'mp3' }
-            : isElevenLabs
-              ? { text, model_id: service.model }
-              : body,
+          withExtraBody(
+            isFish
+              ? { text, reference_id: voice, format: 'mp3' }
+              : isElevenLabs
+                ? { text, model_id: service.model }
+                : body,
+            service.extraBody,
+            { voice },
+          ),
         ),
         signal: controller.signal,
       });

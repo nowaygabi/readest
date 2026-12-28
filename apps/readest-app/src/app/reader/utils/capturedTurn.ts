@@ -22,7 +22,8 @@ import { measurePageTurn, type PageTurnMeasurement } from './pageTurnDiagnostics
  *
  * A backward curl returns the previous sheet around the same book spine.
  * It captures that sheet underneath the outgoing cover before reversing the
- * deformation. Slide and push keep their mirrored outgoing-page motion.
+ * deformation. Slide and push mirror the outgoing page's motion, as does the
+ * curl where the host can't cover the page for that capture.
  *
  * The controller only orchestrates DOM + rendering; the host callbacks
  * supply the platform pieces (native capture, instant navigation,
@@ -91,7 +92,8 @@ export interface CapturedTurnHost {
   /**
    * Freeze the on-screen pixels of `rect` (viewport CSS px) behind a native
    * layer that `capture` does not see. The two-column curl uses it to capture
-   * the incoming inner column under the overlay without ever showing it.
+   * the incoming inner column, and a backward curl the previous page, under
+   * the overlay without ever showing them.
    * Resolves to the function that removes the layer again.
    */
   coverRegion?: (rect: CaptureRect) => Promise<() => Promise<void>>;
@@ -128,6 +130,8 @@ interface TurnRenderer {
   selectAdjacent?(forward: boolean): boolean;
   /** Whether an idle GPU surface survived context eviction. */
   isUsable?(): boolean;
+  /** The pose that has moved the page's edge as far as the finger; without it the pose is the distance. */
+  follow?(distance: number, grabY: number, row: number): { progress: number; grabY: number };
   render(progress: number, grab: CurlGrab, rtl: boolean): void;
   animateSettle?(options: PageSlideSettleOptions): Animation | null;
   /** Cancel active work and release prepared surfaces, captures, and animation resources. */
@@ -136,8 +140,11 @@ interface TurnRenderer {
 
 interface DragSession {
   startedAt: number;
+  /** How far the finger has moved, in page widths. */
   progress: number;
   grabY: number;
+  /** Where down the page the finger took it, 0 to 1. */
+  row: number;
 }
 
 interface CaptureRect {
@@ -529,7 +536,12 @@ export class CapturedPageTurn {
     // touchend. Cancel that specific request before queueing the new one;
     // token matching keeps the synthesized cancellation on its own overlay.
     this.#cancelOpenDrag();
-    const session: DragSession = { progress: 0, grabY: 0.5, startedAt: performance.now() };
+    const session: DragSession = {
+      progress: 0,
+      grabY: 0.5,
+      row: 0.5,
+      startedAt: performance.now(),
+    };
     this.#dragSession = session;
     this.#busyDragSessions.add(session);
     const run = this.#pending.then(async () => {
@@ -569,11 +581,12 @@ export class CapturedPageTurn {
   }
 
   /** Scrub the turn from the finger. Safe to call while beginDrag is pending. */
-  moveDrag(progress: number, grabY: number) {
+  moveDrag(progress: number, grabY: number, row = 0.5) {
     const session = this.#dragSession;
     if (!session) return;
     session.progress = Math.min(1, Math.max(0, progress));
     session.grabY = grabY;
+    session.row = row;
     const active = this.#active;
     // A following drag can be queued while the previous overlay is settling.
     // Never paint the new gesture's sample onto that older page.
@@ -581,8 +594,6 @@ export class CapturedPageTurn {
     // WebView can deliver several forwarded touch samples between paints.
     // Buffer the latest pose and submit one mesh per display frame instead
     // of making the GPU draw every intermediate, already obsolete position.
-    active.progress = session.progress;
-    active.grabY = session.grabY;
     if (active.waitingForReturning || active.dragRaf) return;
     active.dragRaf = requestAnimationFrame(() => {
       active.dragRaf = 0;
@@ -850,6 +861,9 @@ export class CapturedPageTurn {
     overlay.dataset['capturedTurnPrepared'] = 'false';
     overlay.style.opacity = '1';
 
+    // Capturing the previous page exposes the live view, which the reader
+    // would see flash up without a native cover (#9364).
+    const returns = style === 'curl' && !forward && !!this.#host.coverRegion;
     const active: ActiveTurn = {
       measurement: null,
       surface,
@@ -857,10 +871,10 @@ export class CapturedPageTurn {
       renderer,
       style,
       forward,
-      // Book direction fixes the curl's spine. Backward changes the sheet
-      // and reverses its deformation, rather than mirroring the book.
-      rendererRtl: style === 'curl' ? rtl : forward ? rtl : !rtl,
-      waitingForReturning: style === 'curl' && !forward,
+      // Book direction fixes the spine of a returning sheet: it reverses the
+      // deformation, rather than mirroring the book.
+      rendererRtl: forward || returns ? rtl : !rtl,
+      waitingForReturning: returns,
       deferredNavigation: false,
       columns: style === 'curl' && (this.#host.getColumnCount?.() ?? 1) >= 2 ? 2 : 1,
       incoming: null,
@@ -973,7 +987,7 @@ export class CapturedPageTurn {
 
   /** Capture the previous sheet under the cover for backward navigation. */
   async #captureReturning(active: ActiveTurn, rect: CaptureRect) {
-    const uncover = await this.#host.coverRegion?.(rect);
+    const uncover = await this.#host.coverRegion!(rect);
     let image: ArrayBuffer | ImageBitmap | null = null;
     const check = () => {
       if (this.#active !== active || this.#host.isCaptureAllowed?.() === false) {
@@ -998,6 +1012,8 @@ export class CapturedPageTurn {
         check();
         active.renderer.setReturning?.(bitmap);
         active.waitingForReturning = false;
+        // Only now does the renderer know the sheet comes back.
+        if (active.dragSession) this.#follow(active, active.dragSession);
         this.#draw(active);
       } finally {
         bitmap.close();
@@ -1006,7 +1022,7 @@ export class CapturedPageTurn {
       discardCapture(image);
       active.overlay.style.visibility = '';
       await waitForPaint();
-      await uncover?.();
+      await uncover();
     }
     if (this.#active === active && active.waitingForReturning) {
       throw new Error('Previous page capture was invalidated');
@@ -1069,12 +1085,18 @@ export class CapturedPageTurn {
     }
   }
 
+  /** Pose the sheet for where the finger is. */
+  #follow(active: ActiveTurn, { progress, grabY, row }: DragSession) {
+    const pose = active.renderer.follow?.(progress, grabY, row) ?? { progress, grabY };
+    active.progress = pose.progress;
+    active.grabY = pose.grabY;
+  }
+
   /** Apply the newest buffered gesture pose to a newly ready surface. */
   #applyDragSession(active: ActiveTurn, session: DragSession) {
     cancelAnimationFrame(active.dragRaf);
     active.dragRaf = 0;
-    active.progress = session.progress;
-    active.grabY = session.grabY;
+    this.#follow(active, session);
     if (!active.waitingForReturning) {
       this.#draw(active);
     }

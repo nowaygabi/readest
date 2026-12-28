@@ -661,12 +661,28 @@ describe('getColorStyles branches (via getStyles)', () => {
       expect(imgBlock).not.toContain('mix-blend-mode: multiply');
     });
 
-    it('keeps the grayscale + multiply treatment when invert is off in dark mode', () => {
+    // They turned gray and all but black on the dark page (#9520).
+    it('leaves pictures as they are when invert is off in dark mode', () => {
       const vs = makeViewSettings({ invertImgColorInDark: false, overrideColor: true });
       const theme = makeThemeCode({ isDarkMode: true, bg: '#1a1a1a', fg: '#e0e0e0' });
       const imgBlock = getImgBlock(getStyles(vs, theme));
-      expect(imgBlock).toContain('filter: grayscale(100%) contrast(1.2) brightness(1.2);');
-      expect(imgBlock).toContain('mix-blend-mode: multiply;');
+      expect(imgBlock).not.toContain('filter:');
+      expect(imgBlock).not.toContain('mix-blend-mode');
+    });
+
+    // The rule for these outranks the plain `img` one.
+    it('leaves the only picture of a sized paragraph as it is there too, and only there', () => {
+      const multiplies = (isDarkMode: boolean, overrideColor: boolean) =>
+        [
+          ...getStyles(
+            makeViewSettings({ invertImgColorInDark: false, overrideColor }),
+            makeThemeCode({ isDarkMode }),
+          ).matchAll(/p\[width\]\[height\] > img:only-child\s*\{([^}]*)\}/g),
+        ].some((m) => m[1]!.includes('mix-blend-mode: multiply;'));
+      expect(multiplies(true, true)).toBe(false);
+      expect(multiplies(true, false)).toBe(true);
+      expect(multiplies(false, true)).toBe(true);
+      expect(multiplies(false, false)).toBe(true);
     });
 
     it('keeps multiply in light mode when overrideColor is on regardless of invert', () => {
@@ -1252,5 +1268,45 @@ describe('link hit area in link-dense sections', () => {
     );
     expect(css).toMatch(new RegExp(`html\\.${LINK_HIT_AREA_CLASS} a::before\\s*\\{`));
     expect(css).not.toMatch(/(^|\n)\s*a\s*\{\s*position: relative !important;/);
+  });
+});
+
+// Books are designed for a light page, so their colors only change on a dark one
+// or when the reader turns on Override Book Color.
+describe('hardcoded text colors (via getStyles)', () => {
+  const takesThemeColor = (style: string, isDarkMode: boolean, overrideColor = false) => {
+    const css = getStyles(makeViewSettings({ overrideColor }), makeThemeCode({ isDarkMode }));
+    const selector = css.match(/font\[color="#000000"\][^{]*/)?.[0];
+    const el = document.createElement('span');
+    el.setAttribute('style', style);
+    return !!selector && el.matches(selector);
+  };
+
+  it.each([
+    'color:#000',
+    'color: #000000; margin: 0',
+    'color:#000!important',
+    'color:black',
+    'color: rgb(0, 0, 0)',
+    // near-black colors are unreadable on a dark page too
+    'color:#00007f',
+    'color: #000080;',
+    // white text on a black box
+    'background-color:#000;color:#fff',
+    'background-color: black; color: white',
+    'border-color:#000;color:#cc0000',
+  ])('keeps the text color of "%s" on a light page only', (style) => {
+    expect(takesThemeColor(style, false)).toBe(false);
+    expect(takesThemeColor(style, true)).toBe(true);
+    expect(takesThemeColor(style, false, true)).toBe(true);
+  });
+
+  it('replaces black from stylesheets on the same pages', () => {
+    const css = (isDarkMode: boolean, overrides: Partial<ViewSettings> = {}) =>
+      getStyles(makeViewSettings(overrides), makeThemeCode({ fg: '#123456', isDarkMode }));
+    expect(css(false)).not.toContain('--black-text-color');
+    expect(css(false, { isEink: true })).not.toContain('--black-text-color');
+    expect(css(true)).toContain('--black-text-color: #123456;');
+    expect(css(false, { overrideColor: true })).toContain('--black-text-color: #123456;');
   });
 });

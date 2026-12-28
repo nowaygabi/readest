@@ -108,16 +108,31 @@ const mockViewSettings = {
   scrollingOverlap: 0,
 };
 
+// A session asks for the book's characters as they are now, not as they were
+// when it began.
+const expectRolesOf = ({ getRoles }: Pick<TTSController, 'getRoles'>) => {
+  const ttsRoles = { enabled: true, characters: [] };
+  Object.assign(mockViewSettings, { ttsRoles });
+  expect(getRoles?.()).toBe(ttsRoles);
+  Object.assign(mockViewSettings, { ttsRoles: undefined });
+};
+
 const mockBookData = {
   isFixedLayout: false,
   book: { primaryLanguage: 'en', title: 'T', author: 'A', coverImageUrl: '' },
 };
 
+// What the store holds for the open book. A trim toggle swaps the view.
+const viewState = { inited: true, view: null as unknown };
+
 vi.mock('@/store/readerStore', () => {
   const store = {
+    get viewStates() {
+      return { 'book-1': viewState };
+    },
     hoveredBookKey: null,
     bookKeys: ['book-1'],
-    getView: () => mockView,
+    getView: () => viewState.view ?? mockView,
     getProgress: () => mockProgress,
     getViewSettings: () => mockViewSettings,
     setViewSettings: vi.fn(),
@@ -251,6 +266,9 @@ vi.mock('@/services/tts', () => ({
       terminated: false,
       isViewAttached: true,
       narrationActive: narrationState.active,
+      narrationProblem: narrationState.problem,
+      retryNarration: vi.fn().mockResolvedValue(false),
+      ttsLang: 'en',
       state: 'idle',
       addEventListener: vi.fn(),
       removeEventListener: vi.fn(),
@@ -279,7 +297,9 @@ vi.mock('@/libs/mediaSession', () => ({
   getMediaSession: vi.fn(() => null),
 }));
 
-const { narrationState } = vi.hoisted(() => ({ narrationState: { active: false } }));
+const { narrationState } = vi.hoisted(() => ({
+  narrationState: { active: false, problem: null as string | null },
+}));
 
 const { mockSessionManager } = vi.hoisted(() => ({
   mockSessionManager: {
@@ -316,14 +336,19 @@ vi.mock('@/services/tts/TTSSessionManager', () => ({
 const mockDownloadManager = vi.hoisted(() => ({ restartBook: vi.fn() }));
 vi.mock('@/services/tts/ttsDownloadManager', () => ({ ttsDownloadManager: mockDownloadManager }));
 
-vi.mock('@/utils/ssml', () => ({
+vi.mock('@/utils/ssml', async (importOriginal) => ({
   genSSMLRaw: vi.fn((s: string) => `<speak>${s}</speak>`),
-  parseSSMLLang: vi.fn(() => 'en'),
+  parseSSMLLang: (await importOriginal<typeof import('@/utils/ssml')>()).parseSSMLLang,
 }));
 
-vi.mock('@/utils/throttle', () => ({
-  throttle: <T extends (...args: unknown[]) => unknown>(fn: T) => fn,
-}));
+const throttling = vi.hoisted(() => ({ real: false }));
+vi.mock('@/utils/throttle', async (importOriginal) => {
+  const { throttle } = await importOriginal<typeof import('@/utils/throttle')>();
+  return {
+    throttle: <T extends (...args: unknown[]) => void>(fn: T, delay: number) =>
+      throttling.real ? throttle(fn, delay) : fn,
+  };
+});
 
 vi.mock('@/utils/cfi', () => ({
   isCfiInLocation: () => false,
@@ -477,6 +502,7 @@ describe('useTTSControl concurrent tts-speak events', () => {
           }
         ).setSkipInlineAnnotations,
       ).toHaveBeenCalledWith(false);
+      expectRolesOf(ttsControllerInstances[0] as Pick<TTSController, 'getRoles'>);
 
       // Release any pending init() promises so the dispatch chain can unwind
       // cleanly (otherwise the act() would never settle).
@@ -514,6 +540,62 @@ describe('useTTSControl with embedded translations hidden', () => {
       while (pendingInitResolvers.length > 0) pendingInitResolvers.shift()!();
       await started;
     });
+  });
+});
+
+describe('useTTSControl reading a PDF', () => {
+  const savedBook = mockBookData.book;
+  const savedContents = mockView.renderer.getContents;
+
+  beforeEach(() => {
+    ttsControllerInstances.length = 0;
+    pendingInitResolvers.length = 0;
+    const doc = document.implementation.createHTMLDocument();
+    doc.body.textContent = '这一页的摘要是中文，文章的其余部分是英文。'.repeat(10);
+    mockView.renderer.getContents = () => [{ index: 0, doc }];
+  });
+  afterEach(() => {
+    cleanup();
+    mockBookData.book = savedBook;
+    mockView.renderer.getContents = savedContents;
+  });
+
+  const startedLang = async (language?: string) => {
+    mockBookData.book = { ...savedBook, format: 'PDF', metadata: { language } } as typeof savedBook;
+    render(<Harness />);
+    await act(async () => {
+      const started = eventDispatcher.dispatch('tts-speak', { bookKey: 'book-1' });
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+      while (pendingInitResolvers.length > 0) pendingInitResolvers.shift()!();
+      await started;
+    });
+    return (ttsControllerInstances[0] as { setLang: ReturnType<typeof vi.fn> }).setLang.mock
+      .calls[0]![0];
+  };
+
+  it('reads in the language of the page', async () => {
+    expect(await startedLang()).toBe('zh');
+  });
+
+  it('knows the language before it splits the page into sentences', async () => {
+    mockView.tts.start.mockClear();
+    await startedLang();
+    const { setLang } = ttsControllerInstances[0] as { setLang: ReturnType<typeof vi.fn> };
+    expect(setLang).toHaveBeenCalledTimes(1);
+    expect(setLang.mock.invocationCallOrder[0]).toBeLessThan(
+      mockView.tts.start.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it('reads in the language set in Book Details, English included', async () => {
+    expect(await startedLang('en')).toBe('en');
+  });
+
+  it('keeps that language when it starts on a sentence in another script', async () => {
+    mockView.tts.start.mockReturnValueOnce(
+      '<speak xml:lang="en"><mark name="0"/>这一页的摘要是中文。</speak>',
+    );
+    expect(await startedLang('en')).toBe('en');
   });
 });
 
@@ -669,6 +751,118 @@ describe('useTTSControl stopping while a start is still initializing', () => {
   });
 });
 
+describe('useTTSControl pausing while a start is still initializing', () => {
+  type Controller = Record<'speak' | 'pause' | 'resume' | 'start', ReturnType<typeof vi.fn>> & {
+    state: string;
+  };
+  const states: string[] = [];
+  const onState = (event: CustomEvent) => void states.push(event.detail.state);
+
+  beforeEach(() => {
+    ttsControllerInstances.length = 0;
+    pendingInitResolvers.length = 0;
+    states.length = 0;
+    eventDispatcher.on('tts-playback-state', onState);
+  });
+
+  afterEach(() => {
+    eventDispatcher.off('tts-playback-state', onState);
+    cleanup();
+  });
+
+  const begin = async () => {
+    render(<ApiHarness />);
+    let start: Promise<unknown>;
+    await act(async () => {
+      start = eventDispatcher.dispatch('tts-speak', { bookKey: 'book-1' });
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    });
+    const controller = ttsControllerInstances[0] as Controller;
+    controller.state = 'stopped';
+    const voicesReady = () =>
+      act(async () => {
+        while (pendingInitResolvers.length > 0) pendingInitResolvers.shift()!();
+        await start;
+      });
+    // What the controller asks when it takes the text over.
+    const takesOverPaused = () => controller.speak.mock.calls[0]![3]() as boolean;
+    return { controller, voicesReady, takesOverPaused };
+  };
+  const shown = () => [hookApi!.isPlaying, hookApi!.isPaused];
+
+  it('keeps showing as playing while the start sets the speed', async () => {
+    const { controller, voicesReady, takesOverPaused } = await begin();
+    await voicesReady();
+    const listeners = (
+      controller as unknown as {
+        addEventListener: { mock: { calls: [string, (event: Event) => void][] } };
+      }
+    ).addEventListener.mock.calls.filter(([name]) => name === 'tts-state-change');
+    const report = (state: string) =>
+      act(() => {
+        for (const [, listener] of listeners) {
+          listener(new CustomEvent('tts-state-change', { detail: { state } }));
+        }
+      });
+    // setRate() on a controller that is not playing yet.
+    report('setrate-paused');
+    expect(shown()).toEqual([true, false]);
+
+    takesOverPaused();
+    report('paused');
+    expect(shown()).toEqual([false, true]);
+  });
+
+  describe.each([
+    ['the button', () => act(() => hookApi!.handleTogglePlay())],
+    [
+      'the shortcut',
+      () =>
+        act(async () => {
+          await eventDispatcher.dispatch('tts-toggle-play', { bookKey: 'book-1' });
+        }),
+    ],
+  ])('with %s', (_, toggle) => {
+    it('stays paused once the voices are ready', async () => {
+      const { controller, voicesReady, takesOverPaused } = await begin();
+      await toggle();
+      await voicesReady();
+      expect(shown()).toEqual([false, true]);
+      expect(states).toEqual(['paused']);
+      expect(controller.start).not.toHaveBeenCalled();
+      expect(takesOverPaused()).toBe(true);
+
+      // From here on it is the controller's.
+      controller.state = 'paused';
+      await toggle();
+      expect(controller.resume).toHaveBeenCalledTimes(1);
+      expect(shown()).toEqual([true, false]);
+    });
+
+    it('reads on by itself after Play took the pause back', async () => {
+      const { controller, voicesReady, takesOverPaused } = await begin();
+      await toggle();
+      await toggle();
+      await voicesReady();
+      expect(shown()).toEqual([true, false]);
+      expect(takesOverPaused()).toBe(false);
+      // Nothing sounded yet: a late answer to a pause could stop the reading.
+      for (const act of ['pause', 'resume', 'start'] as const) {
+        expect(controller[act]).not.toHaveBeenCalled();
+      }
+    });
+
+    it('goes by the last tap until the controller takes over', async () => {
+      const { voicesReady, takesOverPaused } = await begin();
+      await toggle();
+      await voicesReady();
+      await toggle();
+      expect(shown()).toEqual([true, false]);
+      expect(takesOverPaused()).toBe(false);
+    });
+  });
+});
+
 // Reading a selection aloud has to mean different things for the two kinds of
 // engine: a synthesizer can render the selected words, a recording only has the
 // clips the publisher timed. Handing raw text to the narration client ended the
@@ -707,17 +901,27 @@ describe('useTTSControl reading a selection aloud', () => {
 
     const { range, controller } = await speakSelection();
 
-    expect(controller.startFromRange).toHaveBeenCalledWith(range);
+    expect(controller.startFromRange).toHaveBeenCalledWith(range, mockProgress.index);
     // Not a one-shot: the session goes on from that passage rather than being
     // stopped by the one-time callback as soon as the first clip ends.
-    expect(controller.speak).toHaveBeenCalledWith(expect.anything(), false, expect.any(Function));
+    expect(controller.speak).toHaveBeenCalledWith(
+      expect.anything(),
+      false,
+      expect.any(Function),
+      expect.any(Function),
+    );
   });
 
   it('synthesizes the selected text when the book is not narrated', async () => {
     const { controller } = await speakSelection();
 
     expect(mockView.tts.from).not.toHaveBeenCalled();
-    expect(controller.speak).toHaveBeenCalledWith(expect.anything(), true, expect.any(Function));
+    expect(controller.speak).toHaveBeenCalledWith(
+      expect.anything(),
+      true,
+      expect.any(Function),
+      expect.any(Function),
+    );
   });
 });
 
@@ -3315,6 +3519,7 @@ describe('useTTSControl background session lifecycle', () => {
       expect.objectContaining({ bookKey: 'book-1' }),
     );
     expect(liveController.setSkipInlineAnnotations).toHaveBeenCalledWith(false);
+    expectRolesOf(liveController.attachView.mock.calls.at(-1)![1]);
   });
 
   // #7787: the engine resolves its voice on the first utterance, after the
@@ -3398,8 +3603,113 @@ describe('useTTSControl background session lifecycle', () => {
         mockView,
         expect.objectContaining({ bookKey: 'book-1' }),
       );
+      expectRolesOf(liveController.attachView.mock.calls.at(-1)![1]);
     } finally {
       mockView.isConnected = true;
+    }
+  });
+
+  // A PDF page's text comes with the drawn page. Attached before that, Read
+  // Aloud reads a document of its own, and its marks fit nothing on the page.
+  // Measuring a trimmed page holds the drawing back for longer (#4021).
+  it('waits for the page of a PDF to be drawn before adopting', async () => {
+    const liveController = makeLiveController();
+    mockSessionManager.getSessionByHash.mockReturnValue({
+      bookHash: 'book',
+      bookKey: 'book-1',
+      controller: liveController,
+    });
+    const book = mockBookData.book as { format?: string };
+    book.format = 'PDF';
+    viewState.inited = false;
+    try {
+      const { rerender } = render(<Harness />);
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 350));
+      });
+      expect(liveController.attachView).not.toHaveBeenCalled();
+
+      viewState.inited = true;
+      rerender(<Harness />);
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 350));
+      });
+      expect(liveController.attachView).toHaveBeenCalledTimes(1);
+    } finally {
+      delete book.format;
+      viewState.inited = true;
+    }
+  });
+
+  // The sleep timer, or Stop on the lock screen, can end the session while the
+  // book opens: a player for it would play nothing.
+  it('leaves a session alone that ended while the book was opening', async () => {
+    const liveController = makeLiveController();
+    mockSessionManager.adopt.mockClear();
+    mockSessionManager.getSessionByHash.mockReturnValue({
+      bookHash: 'book',
+      bookKey: 'book-1',
+      controller: liveController,
+    });
+    mockView.isConnected = false;
+    try {
+      render(<Harness />);
+      mockSessionManager.getSessionByHash.mockReturnValue(null);
+      mockView.isConnected = true;
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 350));
+      });
+      expect(mockSessionManager.adopt).not.toHaveBeenCalled();
+      expect(liveController.attachView).not.toHaveBeenCalled();
+    } finally {
+      mockView.isConnected = true;
+    }
+  });
+
+  // Trim White Margins opens a PDF in a new view under a reader that stays
+  // mounted, so nothing else tells Read Aloud to move over (#4021).
+  it('follows the book into a new view once its page is drawn', async () => {
+    const liveController = makeLiveController() as ReturnType<typeof makeLiveController> & {
+      view?: unknown;
+    };
+    liveController.attachView.mockImplementation(async (view: unknown) => {
+      liveController.view = view;
+    });
+    mockSessionManager.getSessionByHash.mockReturnValue({
+      bookHash: 'book',
+      bookKey: 'book-1',
+      controller: liveController,
+    });
+    const settle = () =>
+      act(async () => {
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+      });
+    const newViewEvents = { addEventListener: vi.fn(), removeEventListener: vi.fn() };
+    const newView = { ...mockView, ...newViewEvents };
+    try {
+      const { rerender } = render(<Harness />);
+      await settle();
+      expect(liveController.attachView).toHaveBeenCalledTimes(1);
+
+      Object.assign(viewState, { inited: false, view: newView });
+      rerender(<Harness />);
+      await settle();
+      expect(liveController.attachView).toHaveBeenCalledTimes(1);
+
+      viewState.inited = true;
+      rerender(<Harness />);
+      await settle();
+      expect(liveController.attachView).toHaveBeenCalledTimes(2);
+      expect(liveController.attachView).toHaveBeenLastCalledWith(
+        newView,
+        expect.objectContaining({ bookKey: 'book-1' }),
+      );
+      expect(newViewEvents.addEventListener).toHaveBeenCalledWith(
+        'create-overlay',
+        expect.any(Function),
+      );
+    } finally {
+      Object.assign(viewState, { inited: true, view: null });
     }
   });
 });
@@ -3576,16 +3886,245 @@ describe('useTTSControl overlay recording', () => {
       await p;
     });
     const controller = ttsControllerInstances[0] as {
-      loadOverlayRecording: () => Promise<unknown>;
+      loadOverlayRecording: (askServer: boolean) => Promise<unknown>;
     };
-    await controller.loadOverlayRecording();
+    await controller.loadOverlayRecording(false);
 
     expect(mockLoadOverlayRecording).toHaveBeenCalledWith(
       expect.anything(),
       mockBookData.book,
       mockView.book,
       audiobook,
+      false,
     );
+  });
+});
+
+describe('useTTSControl narration that cannot be used (#9711)', () => {
+  interface NarrationToast {
+    message: string;
+    type: string;
+    action?: { label: string; onClick: () => void };
+  }
+  interface FakeController {
+    narrationProblem: string | null;
+    isViewAttached: boolean;
+    retryNarration: ReturnType<typeof vi.fn>;
+    setVoice: ReturnType<typeof vi.fn>;
+    speak: ReturnType<typeof vi.fn>;
+  }
+  let toasts: NarrationToast[];
+  const onToast = (event: CustomEvent) => {
+    toasts.push(event.detail as NarrationToast);
+  };
+
+  beforeEach(() => {
+    ttsControllerInstances.length = 0;
+    pendingInitResolvers.length = 0;
+    mockSessionManager.getSessionByHash.mockReturnValue(null);
+    mockSessionManager.getActiveSession.mockReturnValue(null);
+    toasts = [];
+    eventDispatcher.on('toast', onToast);
+  });
+
+  afterEach(() => {
+    eventDispatcher.off('toast', onToast);
+    narrationState.problem = null;
+    narrationState.active = false;
+    delete (mockBookData as { config?: unknown }).config;
+    cleanup();
+  });
+
+  const start = async () => {
+    await act(async () => {
+      const p = eventDispatcher.dispatch('tts-speak', { bookKey: 'book-1' });
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+      while (pendingInitResolvers.length > 0) pendingInitResolvers.shift()!();
+      await p;
+    });
+    return ttsControllerInstances.at(-1) as FakeController;
+  };
+  const stop = () =>
+    act(async () => {
+      await eventDispatcher.dispatch('tts-stop', { bookKey: 'book-1' });
+    });
+  const pressRetry = () =>
+    act(async () => {
+      toasts.at(-1)!.action!.onClick();
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    });
+
+  it('starts with another voice and says why', async () => {
+    narrationState.problem = 'bookorbit-sign-in';
+    render(<Harness />);
+    const controller = await start();
+
+    expect(controller.speak).toHaveBeenCalled();
+    expect(toasts).toEqual([
+      {
+        type: 'warning',
+        message:
+          'Narration unavailable, reading with another voice\nCould not sign in to BookOrbit for audiobooks',
+      },
+    ]);
+  });
+
+  it('offers a retry when BookOrbit cannot be reached', async () => {
+    narrationState.problem = 'bookorbit-unreachable';
+    render(<Harness />);
+    await start();
+    expect(toasts).toMatchObject([
+      {
+        type: 'warning',
+        message:
+          'Narration unavailable, reading with another voice\nUnable to connect to {{server}}',
+        action: { label: 'Retry' },
+      },
+    ]);
+  });
+
+  it('says nothing for a book with nothing wrong', async () => {
+    render(<Harness />);
+    await start();
+    expect(toasts).toEqual([]);
+  });
+
+  it('says that the audiobook plays without highlights when its chapters are mapped', async () => {
+    narrationState.problem = 'not-loaded';
+    narrationState.active = true;
+    render(<Harness />);
+    await start();
+    // The chapters are what plays now, so there is no voice to switch from.
+    expect(toasts).toEqual([
+      { type: 'warning', message: 'Playing the audiobook without text highlighting' },
+    ]);
+  });
+
+  // The device's own player plays the chapters of a format the web view can't.
+  it('does not call the format unplayable while the audiobook plays', async () => {
+    narrationState.problem = 'codec';
+    narrationState.active = true;
+    render(<Harness />);
+    await start();
+    expect(toasts[0]!.message).toBe('Playing the audiobook without text highlighting');
+  });
+
+  it('switches to the narration when a retry finds it, and says so again when it does not', async () => {
+    narrationState.problem = 'abs-unreachable';
+    render(<Harness />);
+    const controller = await start();
+    expect(toasts).toHaveLength(1);
+    expect(toasts[0]!.action?.label).toBe('Retry');
+
+    await pressRetry();
+    expect(controller.setVoice).not.toHaveBeenCalled();
+    expect(toasts).toHaveLength(2);
+
+    controller.retryNarration.mockImplementation(async () => {
+      controller.narrationProblem = null;
+      return true;
+    });
+    await pressRetry();
+    expect(controller.setVoice).toHaveBeenCalledWith('media-overlay', 'en');
+    expect(toasts).toHaveLength(2);
+  });
+
+  it('drops a retry once Read Aloud was stopped or the book closed', async () => {
+    narrationState.problem = 'abs-unreachable';
+    render(<Harness />);
+    const closed = await start();
+    closed.retryNarration.mockResolvedValue(true);
+    closed.isViewAttached = false;
+    await pressRetry();
+    expect(closed.setVoice).not.toHaveBeenCalled();
+
+    closed.isViewAttached = true;
+    await stop();
+    await pressRetry();
+    expect(closed.setVoice).not.toHaveBeenCalled();
+    expect(toasts).toHaveLength(1);
+  });
+
+  it('says that a retry found the audiobook, but without highlights', async () => {
+    // Its own audiobook: the reason is said once for each.
+    (mockBookData as { config?: unknown }).config = { audiobook: { createdAt: 9734 } };
+    narrationState.problem = 'abs-unreachable';
+    render(<Harness />);
+    const controller = await start();
+    controller.retryNarration.mockImplementation(async () => {
+      controller.narrationProblem = 'other-length';
+      return true;
+    });
+    await pressRetry();
+    expect(controller.setVoice).toHaveBeenCalledOnce();
+    expect(toasts.at(-1)).toEqual({
+      type: 'warning',
+      message:
+        "Playing the audiobook without text highlighting\nThe audiobook's length doesn't match this book's narration",
+    });
+  });
+
+  it('keeps a voice picked while the retry was looking', async () => {
+    narrationState.problem = 'abs-unreachable';
+    render(<ApiHarness />);
+    const controller = await start();
+    let answer = (_found: boolean) => {};
+    controller.retryNarration.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    await pressRetry();
+    await act(async () => {
+      await hookApi!.handleSetVoice('en-US-AvaNeural', 'en');
+    });
+    await act(async () => {
+      answer(true);
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    });
+    expect(controller.setVoice.mock.calls).toEqual([['en-US-AvaNeural', 'en']]);
+  });
+
+  // Voice changes run at most once every 3 s: a second pick waits its turn.
+  it('keeps a voice picked during the retry that is still waiting its turn', async () => {
+    throttling.real = true;
+    try {
+      narrationState.problem = 'abs-unreachable';
+      render(<ApiHarness />);
+      const controller = await start();
+      let answer = (_found: boolean) => {};
+      controller.retryNarration.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      vi.useFakeTimers();
+      await act(async () => {
+        hookApi!.handleSetVoice('en-US-AriaNeural', 'en');
+      });
+      await pressRetry();
+      await act(async () => {
+        hookApi!.handleSetVoice('en-US-AvaNeural', 'en');
+        answer(true);
+        await vi.advanceTimersByTimeAsync(3000);
+      });
+      expect(controller.setVoice.mock.calls).toEqual([
+        ['en-US-AriaNeural', 'en'],
+        ['en-US-AvaNeural', 'en'],
+      ]);
+    } finally {
+      vi.useRealTimers();
+      throttling.real = false;
+    }
+  });
+
+  // No retry can fix these, and the reader may well leave the book as it is.
+  it('says once that the audiobook does not fit the book, and again for another audiobook', async () => {
+    narrationState.problem = 'other-length';
+    render(<Harness />);
+    await start();
+    expect(toasts).toHaveLength(1);
+    expect(toasts[0]!.action).toBeUndefined();
+    await stop();
+    await start();
+    expect(toasts).toHaveLength(1);
+
+    await stop();
+    (mockBookData as { config?: unknown }).config = { audiobook: { createdAt: 2 } };
+    await start();
+    expect(toasts).toHaveLength(2);
   });
 });
 

@@ -112,6 +112,10 @@ vi.mock('@/services/settingsService', () => ({
   saveSettings: vi.fn().mockResolvedValue(undefined),
 }));
 
+// The first import loads the whole module graph, which can take longer than a
+// test may (#9877).
+await import('@/services/nativeAppService');
+
 async function loadServiceWithOS(os: 'macos' | 'windows' | 'linux' | 'ios' | 'android') {
   osTypeMock.mockReturnValue(os);
   vi.resetModules();
@@ -250,7 +254,7 @@ describe('NativeAppService cover optimization', () => {
 
   test("names each cover's cached thumbnail without listing the cache (#8223)", async () => {
     const hash = '0123456789abcdef0123456789abcdef';
-    const thumbnailDir = '/tmp/app-cache/cover-thumbnails/v1';
+    const thumbnailDir = '/tmp/app-cache/cover-thumbnails/v3';
     invokeMock.mockClear();
     const service = await loadServiceWithOS('windows');
     service.localBooksDir = '/tmp/books';
@@ -434,5 +438,18 @@ describe('NativeAppService folder import', () => {
 
     expect(await service.selectDirectory()).toBe('');
     expect(invokeMock).not.toHaveBeenCalledWith('allow_paths_in_scopes', expect.anything());
+  });
+});
+
+describe('NativeAppService on a device without a keyboard', () => {
+  // Readest Lite's Kindle build: Readest shows its own on-screen keyboard there.
+  test('says no keyboard when the runtime has none', async () => {
+    expect((await loadServiceWithOS('linux')).hasKeyboard).toBe(true);
+    window.__READEST_NO_KEYBOARD = true;
+    try {
+      expect((await loadServiceWithOS('linux')).hasKeyboard).toBe(false);
+    } finally {
+      delete window.__READEST_NO_KEYBOARD;
+    }
   });
 });

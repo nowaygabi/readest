@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, test, expect, vi, beforeEach } from 'vitest';
+import type { ClosableFile } from '@/utils/file';
 
 const osTypeMock = vi.fn().mockReturnValue('macos');
 const writeTextFileMock = vi.fn().mockResolvedValue(undefined);
@@ -11,6 +12,7 @@ const shareFileMock = vi.fn().mockResolvedValue(undefined);
 const copyURIToPathMock = vi.fn().mockResolvedValue({ success: true });
 const removeMock = vi.fn().mockResolvedValue(undefined);
 const copyFileMock = vi.fn().mockResolvedValue(undefined);
+const invokeMock = vi.fn().mockResolvedValue(undefined);
 const basenameMock = vi.fn((p: string) => Promise.resolve(p.split('/').pop() ?? p));
 
 vi.mock('@tauri-apps/plugin-os', () => ({
@@ -28,11 +30,11 @@ vi.mock('@tauri-apps/plugin-fs', () => ({
   remove: (...args: unknown[]) => removeMock(...args),
   copyFile: (...args: unknown[]) => copyFileMock(...args),
   stat: vi.fn().mockResolvedValue({ size: 0 }),
-  BaseDirectory: {},
+  BaseDirectory: { AppCache: 16, Temp: 12 },
 }));
 
 vi.mock('@tauri-apps/api/core', () => ({
-  invoke: vi.fn().mockResolvedValue(undefined),
+  invoke: (...args: unknown[]) => invokeMock(...args),
   convertFileSrc: (p: string) => `asset://${p}`,
 }));
 
@@ -95,6 +97,10 @@ vi.mock('@/services/settingsService', () => ({
   saveSettings: vi.fn().mockResolvedValue(undefined),
 }));
 
+// The first import loads the whole module graph, which can take longer than a
+// test may (#9877).
+await import('@/services/nativeAppService');
+
 async function loadServiceWithOS(os: 'macos' | 'windows' | 'linux' | 'ios' | 'android') {
   osTypeMock.mockReturnValue(os);
   vi.resetModules();
@@ -111,6 +117,28 @@ describe('NativeAppService.saveFile share gating', () => {
     shareFileMock.mockClear();
     copyURIToPathMock.mockClear();
     removeMock.mockClear();
+  });
+
+  test('writes a large shared file in pieces on Android (#9565)', async () => {
+    const service = await loadServiceWithOS('android');
+
+    await service.saveFile('card.png', new ArrayBuffer(1024 * 1024 + 3), { share: true });
+
+    expect(writeFileMock.mock.calls.map(([, piece]) => piece.length)).toEqual([1024 * 1024, 3]);
+    expect(shareFileMock).toHaveBeenCalledTimes(1);
+  });
+
+  // The image menu always shares `image.<ext>`, and closes before the file is written.
+  test('does not mix the pieces of two shares of the same name', async () => {
+    const service = await loadServiceWithOS('android');
+    const share = (fill: number) =>
+      service.saveFile('image.png', new Uint8Array(1024 * 1024 + 3).fill(fill).buffer, {
+        share: true,
+      });
+
+    await Promise.all([share(1), share(2)]);
+
+    expect(writeFileMock.mock.calls.map(([, piece]) => piece[0])).toEqual([1, 1, 2, 2]);
   });
 
   test.each([
@@ -283,7 +311,7 @@ describe('NativeAppService.saveFile share gating', () => {
     // `File(cacheDir, "image.png")` destination and truncates to 0 bytes.
     expect(sharedPath).not.toBe('/tmp/image.png');
     expect(sharedPath).toContain('/shared/');
-    expect(writeFileMock).toHaveBeenCalledWith(sharedPath, expect.any(Uint8Array));
+    expect(writeFileMock.mock.calls[0]![0]).toBe('shared/image.png');
     // The subdirectory is created before writing.
     expect(mkdirMock).toHaveBeenCalled();
   });
@@ -295,6 +323,9 @@ describe('NativeAppService.saveFile share gating', () => {
     const bytes = new Uint8Array([1, 2, 3]).buffer;
     await service.saveFile('image.png', bytes, { share: true, mimeType: 'image/png' });
 
+    expect(writeFileMock).toHaveBeenCalledWith('shared/image.png', expect.any(Uint8Array), {
+      baseDir: 16, // AppCache
+    });
     expect(shareFileMock.mock.calls[0]![0]).toBe('/tmp/app-cache/shared/image.png');
   });
 
@@ -466,5 +497,79 @@ describe('NativeAppService.selectFiles on iOS keeps the picks past the Inbox', (
     await second.init();
 
     expect(removeMock).not.toHaveBeenCalledWith('picked-files', expect.anything());
+  });
+});
+
+// openFile copies a pick it can't read in place into the cache. An import that
+// was cut short, and most other uses, left that copy behind (#9889).
+describe.each(['android', 'ios'] as const)('copies of picked files on %s', (os) => {
+  const leftover = '/tmp/app-cache/0b3e7a52-9c1d-4f6e-8a7b-1c2d3e4f5a6b.zip';
+  const others = [
+    '/tmp/app-cache/thumbnail.png',
+    '/tmp/app-cache/tts-0b3e7a52-9c1d-4f6e-8a7b-1c2d3e4f5a6b.mp3',
+    '/tmp/app-cache/0b3e7a52.zip',
+    // A large file on its way to where it belongs (writeThroughChannel).
+    '/tmp/app-cache/1c4f8b63-0d2e-4a7f-9b8c-2d3e4f5a6b7c.part',
+  ];
+  const pick = os === 'ios' ? 'file:///private/Book.epub' : 'content://com.example/Book.epub';
+  let listCache: () => Promise<{ path: string; size: number }[]>;
+
+  beforeEach(() => {
+    copyURIToPathMock.mockClear();
+    removeMock.mockReset().mockResolvedValue(undefined);
+    listCache = async () => [leftover, ...others].map((path) => ({ path, size: 1 }));
+    invokeMock.mockImplementation(async (command: string, args?: { path: string }) =>
+      command === 'read_dir' && args?.path === '/tmp/app-cache' ? listCache() : undefined,
+    );
+    return () => invokeMock.mockReset().mockResolvedValue(undefined);
+  });
+
+  const removed = () => removeMock.mock.calls.map(([path]) => path);
+
+  test('are removed at the next launch, and nothing else is', async () => {
+    const service = await loadServiceWithOS(os);
+    await service.init();
+
+    const fromCache = () => removed().filter((path) => String(path).startsWith('/tmp/app-cache/'));
+    await vi.waitFor(() => expect(fromCache()).toEqual([leftover]));
+  });
+
+  test('are made only once the old ones are gone', async () => {
+    let listed!: (files: { path: string; size: number }[]) => void;
+    listCache = () => new Promise((resolve) => (listed = resolve));
+    const service = await loadServiceWithOS(os);
+    await service.init();
+
+    const opening = service.openFile(pick, 'None');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(copyURIToPathMock).not.toHaveBeenCalled();
+
+    listed([]);
+    await opening;
+    expect(copyURIToPathMock).toHaveBeenCalledTimes(1);
+  });
+
+  test('stay when another instance starts during this launch', async () => {
+    const first = await loadServiceWithOS(os);
+    const { NativeAppService } = await import('@/services/nativeAppService');
+    await first.init();
+    await first.openFile(pick, 'None');
+    removeMock.mockClear();
+    const { dst } = copyURIToPathMock.mock.lastCall![0] as { dst: string };
+    listCache = async () => [{ path: dst, size: 1 }];
+
+    await new NativeAppService().init();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(removed()).not.toContain(dst);
+  });
+
+  test('can be discarded once they are read', async () => {
+    const service = await loadServiceWithOS(os);
+    const file = (await service.openFile(pick, 'None')) as ClosableFile;
+    await file.discardTemporaryCopy?.();
+
+    const { dst } = copyURIToPathMock.mock.lastCall![0] as { dst: string };
+    expect(removed()).toEqual([dst]);
   });
 });

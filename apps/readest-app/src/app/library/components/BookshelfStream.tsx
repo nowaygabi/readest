@@ -52,6 +52,8 @@ interface StreamProps {
   navigationBottomInset?: number;
   /** Identifies the shelf view; its scroll state survives remounts (open a book, come back). */
   scrollKey?: string;
+  /** Called once the first shelf rows are actually mounted (used to release the e-ink launch placeholder). */
+  onRendered?: () => void;
   /** Remounts the scroller when it changes (into or out of a group), so each view restores its own position. */
   navigationKey?: string;
 }
@@ -79,7 +81,9 @@ export const bookshelfColumns = (width: number, auto: boolean, fixed: number) =>
           ? 6
           : width >= 640
             ? 4
-            : 3
+            : width >= 360
+              ? 3
+              : 2
     : Math.max(1, Math.min(24, Math.floor(fixed || 3)));
 export const buildBookshelfRows = (
   sections: ShelfSection[],
@@ -310,12 +314,14 @@ interface VirtuosoShelfProps {
   rowKeys: string;
   scale: number;
   overscan: number;
+  pageNavigation: boolean;
   footerHeight: number;
   importAction?: ReactNode;
   handleScrollerRef: (element: HTMLElement | Window | null) => void;
   setStart: (atTop: boolean) => void;
   setEnd: (atBottom: boolean) => void;
   renderRowContent: (row: StreamRow) => ReactNode;
+  onRendered?: () => void;
 }
 const VirtuosoShelf = ({
   scrollKey,
@@ -323,12 +329,14 @@ const VirtuosoShelf = ({
   rowKeys,
   scale,
   overscan,
+  pageNavigation,
   footerHeight,
   importAction,
   handleScrollerRef,
   setStart,
   setEnd,
   renderRowContent,
+  onRendered,
 }: VirtuosoShelfProps) => {
   const virtuoso = useRef<VirtuosoHandle>(null);
   // When the rows changed while away (a new column count, a book added), the
@@ -373,13 +381,18 @@ const VirtuosoShelf = ({
         initialScrollTop={restore.scrollTop}
         style={scale !== 1 ? { overflowX: 'hidden' } : undefined}
         data={rows}
-        overscan={overscan}
+        // `overscan` only adds rows once the ones ahead run out; paging needs them on both sides.
+        overscan={pageNavigation ? 0 : overscan}
+        increaseViewportBy={pageNavigation ? overscan : 0}
         defaultItemHeight={200}
         context={context}
         components={COMPONENTS}
         scrollerRef={handleScrollerRef}
         itemsRendered={(items) => {
-          if (items.length > 0) setRenderedRows(rows);
+          if (items.length > 0) {
+            setRenderedRows(rows);
+            if (renderedRows !== rows) onRendered?.();
+          }
         }}
         atTopStateChange={setStart}
         atBottomStateChange={setEnd}
@@ -407,6 +420,7 @@ export default function BookshelfStream({
   navigationBottomInset = 0,
   scrollKey,
   navigationKey,
+  onRendered,
 }: StreamProps) {
   const _ = useTranslation();
   const root = useRef<HTMLDivElement>(null);
@@ -437,7 +451,7 @@ export default function BookshelfStream({
     return () => observer.disconnect();
   }, []);
   const columns = bookshelfColumns(width / scale, autoColumns, fixedColumns);
-  // E-ink paging needs the next page's rows mounted before it turns.
+  // E-ink paging needs the rows of the next and the previous page mounted before it turns.
   const overscan = pageNavigation ? Math.max(400, height) : 400;
   const includeImport = !!importTile;
   const rows = useMemo(
@@ -539,12 +553,14 @@ export default function BookshelfStream({
           rowKeys={rowKeys}
           scale={scale}
           overscan={overscan}
+          pageNavigation={pageNavigation}
           footerHeight={footerHeight}
           importAction={importAction}
           handleScrollerRef={handleScrollerRef}
           setStart={setStart}
           setEnd={setEnd}
           renderRowContent={renderRowContent}
+          onRendered={onRendered}
         />
         {pageNavigation && !hidePageButtons && (
           <nav

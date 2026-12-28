@@ -444,6 +444,29 @@ open class NativePaperTurnTest {
         }
     }
 
+    @Test fun aFirstTouchMovesTheEdgeAsFarAsTheFingerWhereItWentDown() {
+        Harness().use { f ->
+            // The leaf's front ends and its back starts where the finger is.
+            fun edgeAt(distance: Float): Boolean {
+                val x = ((1 - distance) * w).toInt(); val y = (h * 0.7f).toInt()
+                val deadline = SystemClock.uptimeMillis() + 2000
+                while (SystemClock.uptimeMillis() < deadline) {
+                    if (absColor(f.nativePixel(x - 12, y), Color.RED) < 30 && absColor(f.nativePixel(x + 12, y), Color.RED) in 31..100) return true
+                    Thread.sleep(16)
+                }
+                return false
+            }
+            f.capture("red"); f.command("cover") { key = "red" }
+            f.color("lime"); f.capture("green"); f.color("red")
+            f.command("start") { key = "red"; destination = "green"; progress = 0.3f; grabY = 0.4f; row = 0.7f }
+            assertTrue("The edge starts at the finger", edgeAt(0.3f))
+            f.command("move") { progress = 0.5f; grabY = 0.35f; row = 0.7f }
+            assertTrue("The edge follows the finger", edgeAt(0.5f))
+            f.command("animate") { commit = true; progress = 0.5f }
+            f.color("lime"); f.command("finish")
+        }
+    }
+
     @Test fun aQueuedCompletionCannotSkipTheNextVisibleAnimation() {
         Harness().use { f ->
             f.capture("red"); f.command("cover") { key = "red" }
@@ -453,15 +476,17 @@ open class NativePaperTurnTest {
             val done = CountDownLatch(1)
             val error = AtomicReference<String>()
             instrumentation.runOnMainSync {
+                val progress = NativePaperTurn::class.java.getDeclaredField("progress").apply { isAccessible = true }
+                val visible = progress.getFloat(f.paper)
+                assertTrue("The leaf is on its way at $visible", visible in 0.1f..0.9f)
                 f.paper.command(f.args("animate") { commit = true }) { _, message ->
                     error.set(message); done.countDown()
                 }
                 val animation = NativePaperTurn::class.java.getDeclaredField("animation").apply { isAccessible = true }
                 assertNotNull("A quick following gesture must leave a visible settling animation", animation.get(f.paper))
                 f.paper.command(f.args("complete")) { _, _ -> }
-                val progress = NativePaperTurn::class.java.getDeclaredField("progress").apply { isAccessible = true }
                 assertEquals("Repeated input must not snap the leaf straight to its final pose",
-                    0.2f, progress.getFloat(f.paper), 0.001f)
+                    visible, progress.getFloat(f.paper), 0.001f)
             }
             assertTrue(done.await(4, TimeUnit.SECONDS)); assertNull(error.get())
             f.awaitNativeColor(Color.GREEN)
@@ -495,8 +520,10 @@ open class NativePaperTurnTest {
                         override fun onSurfaceTextureUpdated(t: android.graphics.SurfaceTexture) {
                             val image = canvas.bitmap!!
                             try {
-                                val first = image.getPixel(w / 8, h / 2)
-                                if ((2..6).any { absColor(first, image.getPixel(w * it / 8, h / 2)) > 10 }) curved.incrementAndGet()
+                                // Sample the whole row: this readback delays the layer's
+                                // update, so TextureView can drop a pose for the next one.
+                                val first = image.getPixel(w / 16, h / 2)
+                                if ((2..15).any { absColor(first, image.getPixel(w * it / 16, h / 2)) > 10 }) curved.incrementAndGet()
                             } finally { image.recycle() }
                             canvas.onSurfaceTextureUpdated(t)
                         }
@@ -513,6 +540,41 @@ open class NativePaperTurnTest {
                 assertTrue("Tap $turn must present multiple curved frames, not just its final page", curved.get() >= 2)
                 f.color(if (forward) "lime" else "red"); f.command("finish")
             }
+        }
+    }
+
+    @Test fun aSettleMovesTheSheetOnMostFrames() {
+        assumeFalse("RuntimeShader draws in the popup's own frames", runtimeShader)
+        Harness().use { f ->
+            f.capture("red"); f.command("cover") { key = "red" }
+            f.color("lime"); f.capture("green"); f.color("red")
+            f.command("start") { key = "red"; destination = "green"; progress = 0f }
+            val frames = java.util.concurrent.atomic.AtomicInteger()
+            val moved = java.util.concurrent.atomic.AtomicInteger()
+            val done = CountDownLatch(1)
+            val error = AtomicReference<String>()
+            instrumentation.runOnMainSync {
+                val progress = NativePaperTurn::class.java.getDeclaredField("progress").apply { isAccessible = true }
+                val choreographer = android.view.Choreographer.getInstance()
+                choreographer.postFrameCallback(object : android.view.Choreographer.FrameCallback {
+                    var last = 0f
+                    override fun doFrame(now: Long) {
+                        // Count the frames until the sheet lands, and those on which it moved.
+                        val pose = progress.getFloat(f.paper)
+                        if (pose >= 1f || done.count == 0L) return
+                        frames.incrementAndGet()
+                        if (pose != last) moved.incrementAndGet()
+                        last = pose
+                        choreographer.postFrameCallback(this)
+                    }
+                })
+                f.paper.command(f.args("animate") { commit = true }) { _, message -> error.set(message); done.countDown() }
+            }
+            assertTrue(done.await(4, TimeUnit.SECONDS)); assertNull(error.get())
+            // Waiting for each pose to be on screen before drawing the next
+            // left the sheet still on a quarter of the frames or more.
+            assertTrue("moved on ${moved.get()} of ${frames.get()} frames", frames.get() - moved.get() <= 3)
+            f.color("lime"); f.command("finish")
         }
     }
 
@@ -551,17 +613,20 @@ open class NativePaperTurnTest {
             f.command("move") { progress = 0.4f }
             val done = CountDownLatch(1)
             val error = AtomicReference<String>()
+            var visible = -1f
             var startProgress = -1f
             instrumentation.runOnMainSync {
+                val field = NativePaperTurn::class.java.getDeclaredField("progress").apply { isAccessible = true }
+                visible = field.getFloat(f.paper)
                 f.paper.command(f.args("animate") { commit = true; progress = 1f }) { _, message ->
                     error.set(message); done.countDown()
                 }
-                val field = NativePaperTurn::class.java.getDeclaredField("progress").apply { isAccessible = true }
                 startProgress = field.getFloat(f.paper)
             }
             assertTrue(done.await(4, TimeUnit.SECONDS)); assertNull(error.get())
             f.awaitNativeColor(Color.GREEN)
-            assertEquals("Settlement starts at the visible leaf, not the queued 100% release", 0.4f, startProgress, 0.001f)
+            assertTrue("The leaf is on its way at $visible", visible in 0.1f..0.9f)
+            assertEquals("Settlement starts at the visible leaf, not the queued 100% release", visible, startProgress, 0.001f)
             f.color("lime"); f.command("finish")
         }
     }
@@ -641,6 +706,26 @@ open class NativePaperTurnTest {
             assertTrue("The resident page stays in the bank", "current" in keys)
             f.command("cover") { key = "current" }
             f.awaitNativeColor(Color.RED)
+        }
+    }
+
+    // The page a turn leaves is one page away, so turning back starts from resident sheets.
+    @Test fun keepsBothNeighboursAfterATurnEitherWay() {
+        Harness().use { f ->
+            fun turn(from: String, to: String, forwards: Boolean) {
+                f.command("start") { key = from; destination = to; forward = forwards; released = true }
+                f.command("animate") { commit = true }
+                f.command("finish"); f.command("cover") { key = to }
+            }
+            fun pages(result: JSObject) = result.getJSONArray("keys").let { keys ->
+                (0 until keys.length()).map { keys.getString(it) }.toSet()
+            }
+            // Warm-up takes the current page, then the next and the previous one.
+            for (page in listOf("5", "6", "4")) f.capture(page)
+            turn("5", "6", true)
+            assertEquals("forward", setOf("5", "6", "7"), pages(f.capture("7")))
+            turn("6", "5", false)
+            assertEquals("back", setOf("4", "5", "6"), pages(f.capture("4")))
         }
     }
 

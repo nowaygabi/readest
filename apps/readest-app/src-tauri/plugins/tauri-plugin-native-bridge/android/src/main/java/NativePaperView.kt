@@ -38,6 +38,9 @@ internal class NativePaperView(context: Context) : TextureView(context), Texture
     private val mesh = NativePaperMesh()
     private val buffer = ByteBuffer.allocateDirect(8192 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
     private val queued = AtomicBoolean(false)
+    /** When the last two poses were drawn, on the main thread. */
+    private var drawnBefore = 0L
+    private var drawn = 0L
     private val bitmaps = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<Bitmap, Boolean>())
     override var onFailure: ((Exception) -> Unit)? = null
     private var program = 0
@@ -148,6 +151,8 @@ internal class NativePaperView(context: Context) : TextureView(context), Texture
               p: Float, y: Float, spreadColumns: Int, done: (Exception?) -> Unit) {
         report(done) {
             check(textures.containsKey(from) && textures.containsKey(to)) { "Native page textures are not ready" }
+            // Used last, so [upload] drops the page farther from the reader than these two.
+            for (key in arrayOf(from, to)) textures[key] = textures.remove(key)!!
             current = from; destination = to; forward = forwards; rtl = mirrored; columns = spreadColumns
             progress = p; grabY = y
             render()
@@ -165,9 +170,12 @@ internal class NativePaperView(context: Context) : TextureView(context), Texture
     fun draw(p: Float, y: Float, done: ((Exception?) -> Unit)? = null) {
         progress = p.coerceIn(0f, 1f); grabY = y
         if (done != null) { report(done) { render() }; return }
+        drawnBefore = drawn; drawn = System.nanoTime()
         if (queued.compareAndSet(false, true)) execute { queued.set(false); render() }
     }
     override fun draw(p: Float, y: Float) = draw(p, y, null)
+    // An image stamped after a pose was drawn shows that pose or a newer one.
+    override val behind get() = (surfaceTexture?.timestamp ?: 0L) < drawnBefore
 
     /** A swap submission is not yet an image acquired by TextureView. */
     override fun drawPresented(p: Float, y: Float, done: (Exception?) -> Unit) {

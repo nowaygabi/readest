@@ -244,7 +244,7 @@ const WindowButtons: React.FC<WindowButtonsProps> = ({
   // The maximize button also restores a maximized or fullscreen window, which
   // can get there without it (a double-click on the title bar, a shortcut).
   useEffect(() => {
-    if (!isTauriAppPlatform() || !appService?.hasWindowBar || !showMaximize) return;
+    if (!isTauriAppPlatform() || !appService?.hasWindow || !showMaximize) return;
     const currentWindow = getCurrentWindow();
     let disposed = false;
     const update = async () => {
@@ -260,7 +260,7 @@ const WindowButtons: React.FC<WindowButtonsProps> = ({
       disposed = true;
       unlisten.then((fn) => fn());
     };
-  }, [appService?.hasWindowBar, showMaximize]);
+  }, [appService?.hasWindow, showMaximize]);
 
   const handleMinimize = async () => {
     if (onMinimize) {
@@ -289,13 +289,14 @@ const WindowButtons: React.FC<WindowButtonsProps> = ({
   return (
     <div
       ref={parentRef}
+      data-maximized={(showMaximize && isRestorable) || undefined}
       className={clsx(
         'window-buttons flex h-8 items-center justify-end space-x-2',
         showClose || showMaximize || showMinimize ? 'visible' : 'hidden',
         className,
       )}
     >
-      {showMinimize && appService?.hasWindowBar && (
+      {showMinimize && appService?.hasWindow && (
         <WindowButton onClick={handleMinimize} label={_('Minimize')} id='titlebar-minimize'>
           <svg xmlns='http://www.w3.org/2000/svg' width='1em' height='1em' viewBox='0 0 24 24'>
             <path fill='currentColor' d='M20 14H4v-2h16' />
@@ -303,7 +304,7 @@ const WindowButtons: React.FC<WindowButtonsProps> = ({
         </WindowButton>
       )}
 
-      {showMaximize && appService?.hasWindowBar && (
+      {showMaximize && appService?.hasWindow && (
         <WindowButton
           onClick={handleMaximize}
           label={_('Maximize or Restore')}

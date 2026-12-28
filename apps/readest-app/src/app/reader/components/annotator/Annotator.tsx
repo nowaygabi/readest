@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import dynamic from 'next/dynamic';
+import { PiDotsThreeBold } from 'react-icons/pi';
 import { RiDeleteBinLine } from 'react-icons/ri';
 
 import * as CFI from 'foliate-js/epubcfi.js';
@@ -48,6 +49,7 @@ import { useReadwiseSync } from '../../hooks/useReadwiseSync';
 import { useHardcoverSync } from '../../hooks/useHardcoverSync';
 import { usePageboundSync } from '../../hooks/usePageboundSync';
 import { useNeoDBSync } from '../../hooks/useNeoDBSync';
+import { useAniListSync } from '../../hooks/useAniListSync';
 import { useNotionSync } from '../../hooks/useNotionSync';
 import { useObsidianSync } from '../../hooks/useObsidianSync';
 import { useTextSelector } from '../../hooks/useTextSelector';
@@ -55,6 +57,7 @@ import { useXRayAutoUpdate } from '../../hooks/useXRayAutoUpdate';
 import { useXRayNames } from '../../hooks/useXRayNames';
 import { useSaveBooknoteNoteText } from '../../hooks/useSaveBooknoteNoteText';
 import KOSyncConflictResolver from '../KOSyncResolver';
+import { getPdfCfiRange } from '@/utils/pdfText';
 import { placeToolbar, Point, Position, Rect, TextSelection } from '@/utils/sel';
 import {
   getPopupPosition,
@@ -64,7 +67,7 @@ import {
   getTextFromRange,
   getRenderedRunsFromRange,
 } from '@/utils/sel';
-import { getPopupBounds, offsetPosition } from '@/utils/insets';
+import { getBoundsInCell, getPopupBounds, offsetPosition } from '@/utils/insets';
 import { getTTSMiniPlayerClearance } from '../../utils/ttsMiniPlayerPosition';
 import { eventDispatcher } from '@/utils/event';
 import { findTocItemBS } from '@/services/nav';
@@ -79,15 +82,17 @@ import {
 import { Insets } from '@/types/misc';
 import { runSimpleCC } from '@/utils/simplecc';
 import { getWordCount, isSingleLookupTerm } from '@/utils/word';
-import { getIndexFromCfi } from '@/utils/cfi';
+import { getSectionIndex } from '@/utils/cfi';
 import { writeTextToClipboard } from '@/utils/clipboard';
 import { formatCitation, getPublishedYear, getTocPathLabels } from '@/utils/citation';
 import { AnnotationLinkType, buildAnnotationUrl } from '@/utils/deeplink';
 import { DEFAULT_NOTE_EXPORT_CONFIG } from '@/services/constants';
 import { canShareText, shareSelectedText } from '@/utils/share';
 import {
+  getToolbarItems,
   getToolbarToolTypes,
   getToolbarGroupStarts,
+  getMoreToolTypes,
   getToolbarGrid,
   shouldShowHighlightOptions,
   supportsProofread,
@@ -109,6 +114,7 @@ import {
   selectLocationAnnotations,
 } from '../../utils/annotationIndex';
 import { findContentAtPoint } from '../../utils/crossDocSelection';
+import { watchPenEraser } from '../../utils/penEraser';
 import { glossWordRange } from '../../utils/wordlensRuby';
 import {
   expandAllRenderedSections,
@@ -188,6 +194,7 @@ const PositionFollowers: React.FC<{
   const { pullPrompt, resolvePull } = useHardcoverSync(bookKey);
   usePageboundSync(bookKey);
   useNeoDBSync(bookKey);
+  useAniListSync(bookKey);
 
   useEffect(() => {
     if (!progress) return;
@@ -317,6 +324,11 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
   );
   const [contentEpoch, setContentEpoch] = useState(0);
   const [showAnnotPopup, setShowAnnotPopup] = useState(false);
+  // The toolbar as the page listeners see it: they outlive the render that added them.
+  const showAnnotPopupRef = useRef(showAnnotPopup);
+  showAnnotPopupRef.current = showAnnotPopup;
+  // A touch that moved put the toolbar away, and the selection hasn't changed since.
+  const toolbarHiddenByTouch = useRef(false);
   const [showDictionaryPopup, setShowDictionaryPopup] = useState(false);
   // Decided when the lookup opens, as for the note editor: the keyboard for a
   // Learning word's hint field must not swap the popup for the sheet (#7570).
@@ -329,6 +341,9 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
   const [showProofreadPopup, setShowProofreadPopup] = useState(false);
   const [trianglePosition, setTrianglePosition] = useState<Position>();
   const [annotPopupPosition, setAnnotPopupPosition] = useState<Position>();
+  // The region the toolbar was placed in, in the same coordinates.
+  const [annotPopupBounds, setAnnotPopupBounds] = useState<Rect>();
+  const [showMoreTools, setShowMoreTools] = useState(false);
   // The side of the tapped word the footnote popup took, when one is open: a
   // tap on a highlighted link opens both it and this toolbar (#6390).
   const [footnotePopupDir, setFootnotePopupDir] = useState<Position['dir'] | null>(null);
@@ -350,6 +365,8 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
   const [annotationNotes, setAnnotationNotes] = useState<BookNote[]>([]);
   const [editingAnnotation, setEditingAnnotation] = useState<BookNote | null>(null);
   const [externalDragPoint, setExternalDragPoint] = useState<Point | null>(null);
+  // Whether a handle of the highlight being edited is dragged
+  const isHandleDragged = useRef(false);
   const [showExportDialog, setShowExportDialog] = useState(false);
   const [selectionQRCode, setSelectionQRCode] = useState<string | null>(null);
   const [quoteCard, setQuoteCard] = useState<{
@@ -461,7 +478,6 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
     !!selection?.text &&
     selection.text.trim().length > 0;
   const globalToggleActive = !!currentAnnotation?.global;
-  const annotPopupMaxWidth = Math.min(useResponsiveSize(300), maxWidth);
   const annotPopupToolSize = useResponsiveSize(44);
   const annotPopupSeparatorSize = useResponsiveSize(12);
   const toolbarToolTypes = getToolbarToolTypes(
@@ -474,10 +490,29 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
     canShare,
     isSystemDictionarySupported(),
   );
-  const highlightOptionsGap = toolbarToolTypes.length <= 4 ? 4 : 8;
+  const moreToolTypes = getMoreToolTypes(
+    viewSettings.annotationToolbarMoreItems,
+    viewSettings.annotationToolbarItems,
+    canShare,
+    isSystemDictionarySupported(),
+  );
+  const hasMoreTools = moreToolTypes.length > 0;
+  // More comes last, after a separator if the toolbar ends in one.
+  const moreGroupStart =
+    hasMoreTools &&
+    toolbarToolTypes.length > 0 &&
+    getToolbarItems(
+      viewSettings.annotationToolbarItems,
+      canShare,
+      isSystemDictionarySupported(),
+    ).at(-1) === 'separator';
+  const toolbarButtonCount = toolbarToolTypes.length + (hasMoreTools ? 1 : 0);
+  // With More, a row holds one tool more: the eight default tools keep to one.
+  const annotPopupMaxWidth = Math.min(useResponsiveSize(hasMoreTools ? 306 : 300), maxWidth);
+  const highlightOptionsGap = toolbarButtonCount <= 4 ? 4 : 8;
   // Three 30px styles, a four- or five-color pill (100px or 122px), and three gaps;
   // the global toggle adds a 30px button and a gap. Keep in sync with HighlightOptions.
-  const colorStripMinWidth = toolbarToolTypes.length <= 4 ? 100 : 122;
+  const colorStripMinWidth = toolbarButtonCount <= 4 ? 100 : 122;
   const highlightOptionsMinWidth = useResponsiveSize(
     90 +
       colorStripMinWidth +
@@ -489,11 +524,13 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
   // The tools that don't fit wrap onto more rows (#8013).
   const toolbarGrid = showsNotes
     ? { rows: 1, columns: 0 }
-    : getToolbarGrid(toolbarToolTypes.length, annotPopupMaxWidth);
+    : getToolbarGrid(toolbarButtonCount, annotPopupMaxWidth);
   // One row gives each separator a slot of its own; wrapped rows draw it on
   // the grid line between two tools.
   const toolbarSeparatorsWidth =
-    toolbarGrid.rows > 1 ? 0 : toolbarGroupStarts.size * annotPopupSeparatorSize;
+    toolbarGrid.rows > 1
+      ? 0
+      : (toolbarGroupStarts.size + (moreGroupStart ? 1 : 0)) * annotPopupSeparatorSize;
   const annotPopupWidth = showsNotes
     ? annotPopupMaxWidth
     : Math.min(
@@ -606,6 +643,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
     );
     if (triangPos.point.x == 0 || triangPos.point.y == 0) return;
     setAnnotPopupPosition(offsetPosition(annotPopupPos, origin));
+    setAnnotPopupBounds(getBoundsInCell(rect, origin));
     setDictPopupPosition(offsetPosition(dictPopupPos, origin));
     setTranslatorPopupPosition(offsetPosition(transPopupPos, origin));
     setProofreadPopupPosition(offsetPosition(proofreadPopupPos, origin));
@@ -712,6 +750,8 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
   const getAnnotationText = useCallback(
     async (range: Range) => {
       transformCtx['content'] = getTextFromRange(range, ['rt', 'rp', 'rtc']);
+      transformCtx['viewSettings'] = getViewSettings(bookKey)!;
+      transformCtx['primaryLanguage'] = primaryLang;
       return await transformContent(transformCtx);
     },
     [primaryLang, transformCtx],
@@ -952,11 +992,20 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
     const handleTouchmove = (ev: TouchEvent) => {
       // Available on iOS, on Android not fired
       // To make the popup not follow the selection while dragging
+      if (showAnnotPopupRef.current) toolbarHiddenByTouch.current = true;
       setShowAnnotPopup(false);
       if (!isInstantAnnotating.current) {
         setEditingAnnotation(null);
       }
       handleTouchMove(ev);
+    };
+    // A selection that changed under the finger is published with its toolbar.
+    // One that a palm or a finger only slid beside needs it back (#9821).
+    const restoreToolbar = () => {
+      if (toolbarHiddenByTouch.current && doc.getSelection()?.isCollapsed === false) {
+        setShowAnnotPopup(true);
+      }
+      toolbarHiddenByTouch.current = false;
     };
 
     // Attach generic selection listeners for all formats, including PDF.
@@ -980,9 +1029,15 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
     detail.doc?.addEventListener('touchmove', handleTouchmove, opts);
     // A selectionchange deferred during the drag is processed (and the popup
     // shown once) when the gesture ends.
-    detail.doc?.addEventListener('touchend', () => handleTouchEnd());
+    detail.doc?.addEventListener('touchend', () => {
+      handleTouchEnd();
+      restoreToolbar();
+    });
     if (!appService?.isIOSApp && !appService?.isAndroidApp) {
-      detail.doc?.addEventListener('touchcancel', () => handleTouchCancel());
+      detail.doc?.addEventListener('touchcancel', () => {
+        handleTouchCancel();
+        restoreToolbar();
+      });
     }
     // Re-arm the instant quick action at the start of each gesture. Android does
     // this via the native-touch touchstart above; iOS/desktop have no such path,
@@ -1011,7 +1066,9 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
     // A selection moving under a finger puts the toolbar away until the release
     // publishes it (#8220).
     detail.doc?.addEventListener('selectionchange', () => {
-      if (handleSelectionchange(doc, index)) setShowAnnotPopup(false);
+      if (!handleSelectionchange(doc, index)) return;
+      toolbarHiddenByTouch.current = false;
+      setShowAnnotPopup(false);
     });
 
     // Fixed-layout books used to wire their own `contextmenu` listener here that
@@ -1024,6 +1081,11 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
 
     // Disable the default context menu on mobile devices (selection handles suffice)
     detail.doc?.addEventListener('contextmenu', (ev: Event) => handleContextmenu(ev));
+
+    watchPenEraser(doc, {
+      getContents: () => getView(bookKey)?.renderer.getContents() ?? [],
+      onErase: handlePenErase,
+    });
   };
 
   const onCreateOverlay = (event: Event) => {
@@ -1041,7 +1103,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
     // 1. Draw native overlays only for notes whose anchor (cfi) lives
     //    inside this section — same as before.
     activeAnnotations
-      .filter((booknote) => getIndexFromCfi(booknote.cfi) === detail.index)
+      .filter((booknote) => getSectionIndex(view?.book, booknote.cfi) === detail.index)
       .map((annotation) => {
         try {
           view?.addAnnotation(annotation);
@@ -1138,7 +1200,8 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
     // over unrelated text. Same-position settle relocates (e.g. fractional
     // DPR snap adjustments after a tap) must not close a just-opened popup,
     // so only a real location change dismisses. Skip while a selection drag
-    // is in flight so cross page auto turns keep their popup flow intact.
+    // is in flight, or a highlight's own handle is dragged, so cross page auto
+    // turns keep their popup flow intact.
     // The page is compared by where it starts: when the text reflows after
     // the page is shown, the re-anchor that keeps the page moves only the
     // end of its range (#8060).
@@ -1148,7 +1211,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
     const moved = lastRelocateStartRef.current !== null && start !== lastRelocateStartRef.current;
     lastRelocateStartRef.current = start;
     if (!moved) return;
-    if (isTextSelected.current || isInstantAnnotating.current) return;
+    if (isTextSelected.current || isInstantAnnotating.current || isHandleDragged.current) return;
     handleDismissPopup();
   };
 
@@ -1344,7 +1407,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
     const view = getView(bookKey);
     if (!view?.renderer) return;
     const onScroll = () => {
-      if (showingPopup) {
+      if (showingPopup || toolbarHiddenByTouch.current) {
         repositionPopups();
       }
     };
@@ -1401,8 +1464,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
     //  - Batch the saveConfig write at the end (one IPC instead of N).
     //  - Skip entirely if there are no annotations missing a page.
     const config = getConfig(bookKey);
-    const allAnnotations = config?.booknotes ?? [];
-    const pending = allAnnotations.filter((a) => !a.deletedAt && a.cfi && !a.page);
+    const pending = (config?.booknotes ?? []).filter((a) => !a.deletedAt && a.cfi && !a.page);
     if (pending.length === 0) return;
     pending.sort((a, b) => CFI.compare(a.cfi, b.cfi));
 
@@ -1441,11 +1503,19 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
         return;
       }
       const annotation = pending[i++];
-      if (annotation && !annotation.page) {
+      if (annotation) {
         try {
           const progress = await view.getCFIProgress(annotation.cfi);
-          if (!cancelled && progress) {
-            annotation.page = progress.location.current + 1;
+          // The note as it is now: since the book opened it may have been changed
+          // or moved. It goes straight into the current list, which closing the
+          // book saves, and is a new object, or a drawing's file isn't written.
+          const booknotes = getConfig(bookKey)?.booknotes ?? [];
+          const at = booknotes.findIndex(
+            ({ id, cfi }) => id === annotation.id && cfi === annotation.cfi,
+          );
+          const note = booknotes[at];
+          if (!cancelled && progress && note && !note.page) {
+            booknotes[at] = { ...note, page: progress.location.current + 1 };
             touched = true;
           }
         } catch (err) {
@@ -1456,7 +1526,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
       if (i < pending.length) {
         scheduledHandle = setTimeout(tick, TICK_GAP_MS);
       } else if (touched) {
-        const updatedConfig = updateBooknotes(bookKey, allAnnotations);
+        const updatedConfig = updateBooknotes(bookKey, getConfig(bookKey)?.booknotes ?? []);
         if (updatedConfig) {
           saveConfig(envConfig, bookKey, updatedConfig, settings);
         }
@@ -1669,6 +1739,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
       );
       if (triangPos.point.x == 0 || triangPos.point.y == 0) return;
       setAnnotPopupPosition(offsetPosition(annotPopupPos, origin));
+      setAnnotPopupBounds(getBoundsInCell(rect, origin));
       setDictPopupPosition(offsetPosition(dictPopupPos, origin));
       setTranslatorPopupPosition(offsetPosition(transPopupPos, origin));
       setProofreadPopupPosition(offsetPosition(proofreadPopupPos, origin));
@@ -1768,6 +1839,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
       containerRef.current?.focus();
     }
     setShowAnnotPopup(true);
+    setShowMoreTools(false);
     setShowDeepLPopup(false);
     setShowDictionaryPopup(false);
     setShowProofreadPopup(false);
@@ -1812,7 +1884,9 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
     // popup mapped into the pristine section (absent for data-attribute
     // footnotes, which have no real text node to anchor to). Resolve it
     // before the toast so an unanchorable excerpt isn't reported as saved.
-    const cfi = selection.popup ? selection.cfi : view?.getCFI(selection.index, selection.range);
+    const cfi = selection.popup
+      ? selection.cfi
+      : view?.getCFI(selection.index, getPdfCfiRange(selection.range));
     if (!cfi) return;
 
     const { booknotes: annotations = [] } = config;
@@ -1849,6 +1923,8 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
       timeout: 2000,
     });
     if (!appService?.isMobile) {
+      // The Notebook shows the book the sidebar is on.
+      useSidebarStore.getState().setSideBarBookKey(bookKey);
       setNotebookActiveTab('notes');
       setNotebookVisible(true);
     }
@@ -1864,7 +1940,8 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
   const getSelectionLink = (linkType: AnnotationLinkType): string | null => {
     if (!selection) return null;
     const cfi =
-      selection.cfi || (selection.popup ? null : view?.getCFI(selection.index, selection.range));
+      selection.cfi ||
+      (selection.popup ? null : view?.getCFI(selection.index, getPdfCfiRange(selection.range)));
     if (!cfi) return null;
     const noteId = config.booknotes?.find((note) => note.cfi === cfi && !note.deletedAt)?.id;
     return buildAnnotationUrl(
@@ -1998,7 +2075,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
     const parts = selection.segments ?? [selection];
     const keepCfi = keepsSelectionCfi(selection);
     const cfis = parts.map((part) =>
-      keepCfi ? selection.cfi : view?.getCFI(part.index, part.range),
+      keepCfi ? selection.cfi : view?.getCFI(part.index, getPdfCfiRange(part.range)),
     );
     const findExisting = (cfi: string) =>
       annotations.findIndex(
@@ -2174,7 +2251,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
     const created = handleHighlight(false, undefined, true);
     const cfi = keepsSelectionCfi(selection)
       ? selection.cfi
-      : view?.getCFI(selection.index, selection.range);
+      : view?.getCFI(selection.index, getPdfCfiRange(selection.range));
     const target =
       created[0] ??
       getConfig(bookKey)?.booknotes?.find(
@@ -3055,6 +3132,70 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
     });
   };
 
+  // Highlights with a note stay: a stray stroke must not take written text along.
+  const handlePenErase = (values: string[]) => {
+    const { booknotes: annotations = [] } = getConfig(bookKey) ?? {};
+    const touched = new Set(
+      values.flatMap((value) => resolveAnnotationClick(value, annotations)?.annotation ?? []),
+    );
+    if (touched.size === 0) return;
+    const erased = [...touched].filter((annotation) => !annotation.note?.trim());
+    if (erased.length === 0) {
+      eventDispatcher.dispatch('toast', {
+        type: 'info',
+        message: _('Highlights with notes are kept'),
+      });
+      return;
+    }
+
+    const saveNotes = (notes: BookNote[]) => {
+      const { settings } = useSettingsStore.getState();
+      const updatedConfig = updateBooknotes(bookKey, notes);
+      if (updatedConfig) saveConfig(envConfig, bookKey, updatedConfig, settings);
+    };
+    const views = getViewsById(bookKey.split('-')[0]!);
+    erased.forEach((annotation) => {
+      views.forEach((view) => removeBookNoteOverlays(view, annotation));
+      annotation.deletedAt = nextBooknoteStamp(annotation);
+    });
+    saveNotes(annotations);
+    handleDismissPopup();
+
+    // As new records: a deletion that was synced by now is final on servers such
+    // as BookOrbit, which ignore a later change to the same highlight.
+    const undo = () => {
+      const config = getConfig(bookKey);
+      if (!config) return;
+      const { booknotes: notes = [] } = config;
+      // The reader may have highlighted a passage again meanwhile.
+      const highlighted = new Set(
+        notes.filter((n) => n.type === 'annotation' && n.style && !n.deletedAt).map((n) => n.cfi),
+      );
+      const now = Date.now();
+      const restored = erased
+        .filter(({ cfi }) => !highlighted.has(cfi))
+        .map((annotation) => ({
+          ...annotation,
+          id: uniqueId(),
+          createdAt: now,
+          updatedAt: now,
+          deletedAt: null,
+        }));
+      saveNotes([...notes, ...restored]);
+      getViewsById(bookKey.split('-')[0]!).forEach((view) => {
+        restored.forEach((annotation) => {
+          view?.addAnnotation(annotation);
+          if (annotation.global) expandAllRenderedSections(view, annotation);
+        });
+      });
+    };
+    eventDispatcher.dispatch('toast', {
+      type: 'info',
+      message: _('{{count}} highlights deleted', { count: erased.length }),
+      action: { label: _('Undo'), onClick: undo },
+    });
+  };
+
   const selectionAnnotated = selection?.annotated;
   // A popup-window selection without a CFI (data-attribute footnotes render
   // synthesized text with no real text node in the book) can't anchor
@@ -3138,12 +3279,27 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
     }
   };
 
-  const toolButtons = toolbarToolTypes
-    .map((type) => {
-      const button = buildToolButton(type);
-      return button && { ...button, separatorBefore: toolbarGroupStarts.has(type) };
-    })
-    .filter((button): button is NonNullable<typeof button> => button !== null);
+  const buildToolButtons = (types: AnnotationToolType[]) =>
+    types
+      .map((type) => {
+        const button = buildToolButton(type);
+        return button && { ...button, separatorBefore: toolbarGroupStarts.has(type) };
+      })
+      .filter((button): button is NonNullable<typeof button> => button !== null);
+  const toolButtons = [
+    ...buildToolButtons(toolbarToolTypes),
+    ...(hasMoreTools
+      ? [
+          {
+            tooltipText: _('More'),
+            Icon: PiDotsThreeBold,
+            onClick: () => setShowMoreTools((shown) => !shown),
+            separatorBefore: moreGroupStart,
+            expanded: showMoreTools,
+          },
+        ]
+      : []),
+  ];
 
   // The lookup popups never deselect (handleDictionary / handleTranslation /
   // handleProofread only flip popup flags), so a genuine selection is still
@@ -3189,9 +3345,15 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
   // and sheets, so their handles would float on top of the dictionary, the
   // translator, the proofreader or the note editor (#5815). They belong to the
   // toolbar: hide them while any of those is open, and let them come back with
-  // the toolbar (or go with the dismiss).
+  // the toolbar (or go with the dismiss). So do they while the More panel is,
+  // which can cover the selection's ends.
+  const moreToolsOpen = showAnnotPopup && showMoreTools && hasMoreTools;
   const overlaySurfaceOpen =
-    showDictionaryPopup || showDeepLPopup || showProofreadPopup || !!noteEditorTarget;
+    showDictionaryPopup ||
+    showDeepLPopup ||
+    showProofreadPopup ||
+    !!noteEditorTarget ||
+    moreToolsOpen;
 
   const noteEditorInSheet = !!noteEditorTarget?.inSheet;
   const noteEditorInPopup = !!noteEditorTarget && !noteEditorInSheet;
@@ -3201,7 +3363,12 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
 
   return (
     <div ref={containerRef} role='toolbar' tabIndex={-1}>
-      <PageTurnHint bookKey={bookKey} contentInsets={contentInsets} hint={turnHint} />
+      <PageTurnHint
+        bookKey={bookKey}
+        contentInsets={contentInsets}
+        rtl={!!viewSettings?.rtl}
+        hint={turnHint}
+      />
       <PositionFollowers
         bookKey={bookKey}
         annotationIndex={annotationIndex}
@@ -3288,6 +3455,15 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
             bookKey={bookKey}
             isVertical={viewSettings.vertical}
             buttons={toolButtons}
+            moreTools={
+              moreToolsOpen && annotPopupBounds
+                ? {
+                    buttons: buildToolButtons(moreToolTypes),
+                    bounds: annotPopupBounds,
+                    onClose: () => setShowMoreTools(false),
+                  }
+                : null
+            }
             notes={annotationNotes}
             onEditNote={handleEditNote}
             noteEditor={
@@ -3353,6 +3529,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
           selection={selection}
           handleColor={selectedColor}
           externalDragPoint={externalDragPoint}
+          isHandleDragged={isHandleDragged}
           getAnnotationText={getAnnotationText}
           setSelection={setSelection}
           onStartEdit={handleStartEditAnnotation}

@@ -106,8 +106,19 @@ pub struct InstallPackageResponse {
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SetSystemUIVisibilityRequest {
+    #[serde(default)]
     pub visible: bool,
+    /// Android: show the navigation buttons, on a device that navigates with them.
+    #[serde(default)]
+    pub navigation_bar_visible: bool,
+    #[serde(default)]
     pub dark_mode: bool,
+    /// Android: the theme the next launch opens in, "auto" for the system's.
+    pub launch_theme: Option<String>,
+    /// Android: true once the initial route has painted, releasing the e-ink
+    /// native launch placeholder and applying the deferred WebView backdrop.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launch_ready: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -254,6 +265,17 @@ pub struct GetSafeAreaInsetsResponse {
     /// iPhone Duo: hinge status and folding region; absent elsewhere.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fold: Option<FoldState>,
+    /// Android: the edges its navigation buttons cover while shown; absent with
+    /// gesture navigation and off Android.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub navigation_bar: Option<NavigationBarInsets>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct NavigationBarInsets {
+    pub right: f64,
+    pub bottom: f64,
+    pub left: f64,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -656,6 +678,8 @@ pub struct EinkRefreshSupportedResponse {
 pub struct QueryPenCapabilitiesResponse {
     pub is_boox: bool,
     pub raw_drawing: bool,
+    /// The app can paint the pen's live stroke over the page itself.
+    pub native_ink: bool,
 }
 
 /// Starts (or restarts) BOOX raw drawing over a region of the webview, in CSS

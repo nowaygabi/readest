@@ -14,7 +14,8 @@ const env = { ...loadEnvFile('.env'), ...loadEnvFile('.env.web') };
 const RESIZE_OBSERVER_NOTICE = /ResizeObserver loop/;
 
 export default defineConfig({
-  plugins: [tsconfigPaths(), react()],
+  cacheDir: 'node_modules/.vite/browser',
+  plugins: [tsconfigPaths({ projects: [import.meta.dirname] }), react()],
   define: {
     'process.env': JSON.stringify(env),
   },

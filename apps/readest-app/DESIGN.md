@@ -683,7 +683,8 @@ chevron drawn *beside* the select looked like a button and did nothing).
 Escape in the open picker must close only the picker. `Dialog` listens for
 Escape on its `<dialog>` element natively, which runs before any React
 `onKeyDown` on the select, so `SettingsSelect` stops the key with a native
-listener while the picker is `:open`.
+listener while the picker is `:open`. `Dialog` also leaves that Escape to any
+other `<select>` inside it, such as a full-width list of titles.
 
 > **Why so many `!` overrides?** daisyui's `.select` and `.input` apply
 > `border-width: 1px` + `border-color` (base-content/20 at rest, `var(--color-base-content)` on
@@ -730,6 +731,13 @@ The dialog/page header. Adwaita's AdwHeaderBar.
 slightly different — tabs sit in the same row as window controls, no center title — but
 it's the same archetype adapted for screen real estate.
 
+#### Rows above the bookshelf
+
+Every row between the search bar and the covers (a group's title row, filters,
+actions) starts at the edge the search bar and the first cover start at, and
+ends where the last cover ends: `px-4 sm:px-6`. Measure to the drawn icon, not
+to the button around it, so pull an icon button outwards by its own padding.
+
 #### Dialog (modal)
 
 ```tsx
@@ -757,6 +765,11 @@ For dictionary lookups, annotation editors, and other anchored overlays. Uses th
 - **Surface**: `bg-base-100`, `rounded-lg`, soft shadow (eink removes shadow).
 - **Triangle**: pointer toward the anchor; eink has special triangle classes.
 - **Padding**: `p-3` to `p-4` for content.
+- **A panel opened from a popup** (the selection toolbar's More): 8px past the popup, away
+  from the text, when all of it fits there; otherwise on the side that shows most of it,
+  over the text included. It never leaves the book's cell, and covers the popup only in a
+  cell too short for a row on either side. Escape, Back and the button that opened it
+  close it before the popup; a tap outside closes both. Over the popup it hides that button.
 
 #### Sheet (mobile bottom)
 
@@ -775,7 +788,53 @@ the closest analog.
   dragged to full height, through the `data-full-height` attribute `Dialog` sets
   on the box (`group-data-[full-height=true]/sheet:flex`). The chevron always
   goes up one level: inside a sub-view it returns to that view's parent, and at
-  the top it closes the sheet. Desktop dialogs close with the X at the end.
+  the top it closes the sheet. While the sheet rests short, a sub-view goes back
+  by its parent's name in a `SubPageHeader`, and `onBack` gives Android Back and
+  Escape the same step. Desktop dialogs close with the X at the end.
+
+#### The reader's appearance settings
+
+The settings a reader changes with the page in view have one home per layout, and
+never two on the same screen (#5296):
+
+- **With the desktop footer** (desktop, a tablet or phone on its side): the menu under
+  the toolbar's Aa button.
+- **With the phone footer** (a phone, a tablet held upright, a window under 640px): the
+  footer's Color and Font & Layout panels. There is no Aa button.
+
+A PDF or a comic follows none of the text settings: its menu has the theme settings alone,
+and its phone footer has no Font & Layout tab.
+
+The two panels together hold every setting of the menu. Add a setting to both in the
+same change: a text setting goes in `TextSettings`, which both show, and a theme setting
+in `AppearancePanel` and `ColorPanel`. `footer-appearance-parity.test.tsx` checks it.
+The panels may hold more, such as the screen brightness.
+
+**Sliders here are the shared `Slider`**: the soft pill, with the value or an icon in its
+knob and a small and a large end. Brightness, reading progress and the text settings look
+the same in the menu and in the panels. No thin track with a dark fill, and no round − and +
+buttons beside it: that is Material's slider, not ours. With `stepEnds`, a tap on an end
+moves one step. Two share a row only where the words at their ends have room.
+
+#### Search fields
+
+Use `SearchInput`. It has the app's round clear button instead of the browser's,
+a blue cross in Chromium, and clearing keeps the focus in the field.
+`src/__tests__/components/search-clear-button.test.ts` names any field that still
+shows the browser's button.
+
+#### Toast
+
+One surface for every type: `bg-base-100`, a `border-base-300` border, `rounded-lg`, soft
+shadow. Only the leading icon carries the type, by shape and by color, so it still reads in e-ink.
+
+- **Error is a circled `!`**, never a cross: the only cross on a toast is its close button.
+- **Icon colors** come from `TOAST_ICONS` in `Toast.tsx`, not `text-warning` and friends, which
+  fall below 3:1 on light themes.
+- **Place**: info in the middle, or at the bottom with an action; the others under the top bar
+  (at the end from `sm` up), with or without one.
+- **A toast fades, it never travels.** Transition the opacity only: the next toast reuses the
+  element, so a transition on its position flies it across the screen.
 
 #### Stacking order (z-index scale)
 
@@ -793,9 +852,10 @@ rounded-window page frame (`.window-border`, `z-99` in `globals.css`), then laye
 | `120` | Modal / command palette | `ModalPortal`, `CommandPalette` |
 | `130` | Toast / alert | `Alert` |
 | `200` | Security lock screen | `AppLockScreen` |
+| `205` | On-screen keyboard, where the device has none (types the lock screen's PIN too) | `OnScreenKeyboard` |
 | `210` | Windows 10 client-area window frame | `.window-outline`, `globals.css` |
 
-`210` is the one layer above the overlays rather than between them: it stands in for the
+`210` sits above every other layer rather than between them: it stands in for the
 OS's non-client window edge, which no page content ever covered, so it has to survive the
 lock screen covering the window.
 
@@ -805,6 +865,12 @@ This bites only on mobile — desktop traps `SettingsDialog` inside the `z-99`
 `.window-border` stacking context, so the body-portaled modal already wins there.
 The ordering is locked by `src/__tests__/styles/zIndexScale.test.ts`; update both
 together.
+
+Inside the reader, a phone or upright tablet's toolbar spans the screen (`z-10`), so with
+several books open it also lies over the bottom of the others. Whatever takes that edge of a
+book (page number, drawing bar, Read Aloud player, floating controls) adds
+`in-data-under-toolbar:z-0`, or it takes the taps meant for the toolbar (#9300). `BooksGrid`
+sets the attribute on each book the toolbar covers.
 
 ---
 
@@ -893,6 +959,11 @@ override layer in `src/styles/globals.css:484-622` that:
   `.bookitem-main`.
 - Draws daisyUI switches in ink: filled knob when on, hollow knob when off, and a dashed
   track (knob kept on its side) when disabled.
+
+In e-ink mode a swipe also turns a page of the scroller under it instead of scrolling
+(`src/utils/swipePaging.ts`; a book in Scrolled Mode turns as its page keys do). New scrollers need
+nothing for it. An element that uses a vertical drag itself sets `touch-none` or cancels its
+`touchmove`.
 
 What this means for new components:
 

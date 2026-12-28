@@ -91,6 +91,12 @@ pub(crate) enum Message {
         x: f32,
         y: f32,
     },
+    /// A key pressed in the display window, by its name in the DOM.
+    #[cfg_attr(not(feature = "window"), allow(dead_code))]
+    Key {
+        webview: u32,
+        name: &'static str,
+    },
     /// An `EventLoopProxy` user event; the loop downcasts it to its `T`.
     UserEvent(Box<dyn Any + Send>),
     Exit(i32),
@@ -1484,6 +1490,7 @@ impl<T: UserEvent> Runtime<T> for BlitzRuntime {
                     Message::PointerMove { webview, x, y } => {
                         with_webview(webview, &mut |wv| wv.pointer_move(x, y))
                     }
+                    Message::Key { webview, name } => with_webview(webview, &mut |wv| wv.key(name)),
                     Message::UserEvent(event) => {
                         if let Ok(event) = event.downcast::<T>() {
                             callback(RunEvent::UserEvent(*event));
@@ -1538,6 +1545,7 @@ impl<T: UserEvent> Runtime<T> for BlitzRuntime {
             callback(RunEvent::MainEventsCleared);
         }
         callback(RunEvent::Exit);
+        windows.borrow_mut().clear();
     }
 
     fn cursor_position(&self) -> Result<PhysicalPosition<f64>> {
@@ -1566,5 +1574,26 @@ mod tests {
         .unwrap();
         assert!(refused);
         assert_eq!(runtime.context.windows.borrow().len(), 0);
+    }
+
+    // The app's handles keep the window table past the loop, so a window it still held was never
+    // dropped, and a reMarkable's was left with its last page on the screen.
+    #[test]
+    fn the_windows_go_when_the_app_exits_after_it_was_told() {
+        let runtime = BlitzRuntime::init();
+        let context = runtime.context.clone();
+        let pending =
+            PendingWindow::<(), BlitzRuntime>::new(BlitzWindowBuilder::new(), "main").unwrap();
+        context.create_window(pending).unwrap();
+        context.send_message(Message::Exit(0)).unwrap();
+        let (windows, seen) = (context.windows.clone(), Arc::new(Mutex::new(None)));
+        let at_exit = seen.clone();
+        runtime.run(move |event: RunEvent<()>| {
+            if let RunEvent::Exit = event {
+                *at_exit.lock().unwrap() = Some(windows.borrow().len());
+            }
+        });
+        assert_eq!(*seen.lock().unwrap(), Some(1), "windows as the app is told");
+        assert_eq!(context.windows.borrow().len(), 0, "windows after");
     }
 }

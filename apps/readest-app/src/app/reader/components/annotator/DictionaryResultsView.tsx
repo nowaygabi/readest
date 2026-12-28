@@ -21,12 +21,13 @@ import ImageViewer from '@/app/reader/components/ImageViewer';
 import { useCustomDictionaryStore } from '@/store/customDictionaryStore';
 import { getEnabledProviders } from '@/services/dictionaries/registry';
 import {
+  chooseContextService,
   contextProvider,
-  getContextTranslator,
+  getAIService,
+  getAIServices,
 } from '@/services/dictionaries/providers/contextProvider';
 import { xrayProvider } from '@/services/dictionaries/providers/xrayProvider';
 import { useXRayStore } from '@/services/xray/xrayService';
-import { getLLMTranslators } from '@/store/customTranslatorStore';
 import Select from '@/components/Select';
 import { buildLookupCandidates } from '@/services/dictionaries/lookupCandidates';
 import { isTauriAppPlatform } from '@/services/environment';
@@ -152,6 +153,8 @@ export interface DictionaryResultsState {
   canGoBack: boolean;
   goBack: () => void;
   visibleDefinitionProviders: DictionaryProvider[];
+  /** The dictionaries that didn't have the word, while none is visible. */
+  missedProviders: DictionaryProvider[];
   webSearchProviders: DictionaryProvider[];
   /** Whether the web-search section renders above the dictionaries one (#5083). */
   webSearchFirst: boolean;
@@ -202,8 +205,7 @@ export function useDictionaryResults({
   xrayOnly,
 }: UseDictionaryResultsArgs): DictionaryResultsState {
   const { appService, envConfig } = useEnv();
-  const { dictionaries, settings, setContextTranslatorId, saveCustomDictionaries } =
-    useCustomDictionaryStore();
+  const { dictionaries, settings, saveCustomDictionaries } = useCustomDictionaryStore();
   const isDarkMode = useThemeStore((s) => s.isDarkMode);
   const themeCode = useThemeStore((s) => s.themeCode);
   // Speak the entry as soon as it renders, for dictionaries that carry their
@@ -241,6 +243,8 @@ export function useDictionaryResults({
 
   const [historyStack, setHistoryStack] = useState<string[]>([word.trim()]);
   const currentWord = historyStack[historyStack.length - 1] ?? word.trim();
+  // Some books have invisible soft hyphens inside most words; no dictionary does.
+  const lookupWord = currentWord.replace(/\u00AD/g, '');
   // Compared by value: the reader republishes the same selection as a new
   // object (e.g. after shedding native handles), which must not restart the
   // lookups and re-send a paid AI request.
@@ -326,10 +330,10 @@ export function useDictionaryResults({
     // synth/play happens after a network await, outside the gesture window.
     warmWordAudio();
     setIsSpeaking(true);
-    void pronounceWord(currentWord, langCode, { appService }, (status) => {
+    void pronounceWord(lookupWord, langCode, { appService }, (status) => {
       if (status !== 'playing') setIsSpeaking(false);
     });
-  }, [currentWord, langCode, appService]);
+  }, [lookupWord, langCode, appService]);
 
   // Stop any in-flight pronunciation when the word changes (in-content
   // navigation / reopen) or the popup unmounts.
@@ -456,7 +460,7 @@ export function useDictionaryResults({
             // Try case/Unicode variants, lemmas, then accent-folded
             // fallbacks across providers, keeping the first hit.
             outcome = { ok: false, reason: 'empty' };
-            for (const candidate of buildLookupCandidates(currentWord, langCode)) {
+            for (const candidate of buildLookupCandidates(lookupWord, langCode)) {
               container.replaceChildren();
               outcome = await provider.lookup(candidate, {
                 lang: langCode,
@@ -513,7 +517,7 @@ export function useDictionaryResults({
     },
     [
       loadKey,
-      currentWord,
+      lookupWord,
       langCode,
       pushWord,
       isDarkMode,
@@ -552,7 +556,7 @@ export function useDictionaryResults({
   // Switching the AI translator re-asks the context dictionary card only.
   const setContextTranslator = useCallback(
     (id: string) => {
-      setContextTranslatorId(id);
+      chooseContextService(id);
       void saveCustomDictionaries(envConfig);
       const provider = definitionProviders.find((p) => p.id === BUILTIN_PROVIDER_IDS.context);
       if (!provider) return;
@@ -576,18 +580,20 @@ export function useDictionaryResults({
     return card.loadKey !== loadKey || card.state === 'loading' || card.state === 'loaded';
   });
 
+  const missedProviders = visibleDefinitionProviders.length > 0 ? [] : definitionProviders;
+
   const resolveWebSearchUrl = useCallback(
     (id: string): string | undefined => {
       if (id.startsWith('web:builtin:')) {
         const tpl = getBuiltinWebSearch(id);
-        return tpl ? substituteUrlTemplate(tpl.urlTemplate, currentWord) : undefined;
+        return tpl ? substituteUrlTemplate(tpl.urlTemplate, lookupWord) : undefined;
       }
       const list: WebSearchEntry[] = settings.webSearches ?? [];
       const tpl = list.find((t) => t.id === id);
       if (!tpl || tpl.deletedAt) return undefined;
-      return substituteUrlTemplate(tpl.urlTemplate, currentWord);
+      return substituteUrlTemplate(tpl.urlTemplate, lookupWord);
     },
-    [currentWord, settings.webSearches],
+    [lookupWord, settings.webSearches],
   );
 
   const onWebSearchClickTauri = useCallback(
@@ -611,6 +617,7 @@ export function useDictionaryResults({
     canGoBack,
     goBack,
     visibleDefinitionProviders,
+    missedProviders,
     webSearchProviders,
     webSearchFirst,
     cards,
@@ -874,6 +881,7 @@ interface DictionaryResultsBodyProps extends DictionaryResultsState {
 
 export const DictionaryResultsBody: React.FC<DictionaryResultsBodyProps> = ({
   visibleDefinitionProviders,
+  missedProviders,
   webSearchProviders,
   webSearchFirst,
   cards,
@@ -895,7 +903,7 @@ export const DictionaryResultsBody: React.FC<DictionaryResultsBodyProps> = ({
   const _ = useTranslation();
   const mirror = (dir ?? getDirFromUILanguage()) === 'rtl';
   const safeAreaInsets = useThemeStore((s) => s.safeAreaInsets);
-  const contextTranslators = getLLMTranslators();
+  const aiServices = getAIServices();
 
   // `first:pt-2` keeps the leading section's tighter top padding whichever of
   // the two comes first.
@@ -981,12 +989,12 @@ export const DictionaryResultsBody: React.FC<DictionaryResultsBodyProps> = ({
                 />
                 {!isLoading && (
                   <div className='border-base-content/10 -me-4 mt-2 border-b pb-2'>
-                    {p.id === BUILTIN_PROVIDER_IDS.context && contextTranslators.length > 1 ? (
+                    {p.id === BUILTIN_PROVIDER_IDS.context && aiServices.length > 1 ? (
                       <Select
-                        ariaLabel={_('AI Translator')}
-                        value={getContextTranslator()?.id ?? ''}
+                        ariaLabel={_('AI Service')}
+                        value={getAIService('dictionary')?.id ?? ''}
                         onChange={(e) => setContextTranslator(e.target.value)}
-                        options={contextTranslators.map((t) => ({ value: t.id, label: t.name }))}
+                        options={aiServices.map((t) => ({ value: t.id, label: t.name }))}
                         className='not-eink:opacity-60 focus-visible:ring-base-content/15 -ms-3 h-6 min-h-6 text-xs focus-visible:ring-2'
                       />
                     ) : (
@@ -999,6 +1007,23 @@ export const DictionaryResultsBody: React.FC<DictionaryResultsBodyProps> = ({
           );
         })}
       </ul>
+    </section>
+  );
+
+  const failedProviders = missedProviders.filter((p) => cards[p.id]?.state === 'error');
+  const missedSection = missedProviders.length > 0 && (
+    <section className={clsx(sectionClassName, 'text-sm')}>
+      <h3 className='not-eink:opacity-60 mb-2 text-xs font-medium uppercase tracking-wide'>
+        {_('Dictionaries')}
+      </h3>
+      {failedProviders.length < missedProviders.length && <p>{_('No results found')}</p>}
+      {failedProviders.length > 0 && (
+        <p>
+          {_('Unable to search {{dictionaries}}', {
+            dictionaries: failedProviders.map((p) => _(p.label)).join(', '),
+          })}
+        </p>
+      )}
     </section>
   );
 
@@ -1047,11 +1072,11 @@ export const DictionaryResultsBody: React.FC<DictionaryResultsBodyProps> = ({
         ) : webSearchFirst ? (
           <>
             {webSearchSection}
-            {definitionsSection}
+            {definitionsSection || missedSection}
           </>
         ) : (
           <>
-            {definitionsSection}
+            {definitionsSection || missedSection}
             {webSearchSection}
           </>
         )}

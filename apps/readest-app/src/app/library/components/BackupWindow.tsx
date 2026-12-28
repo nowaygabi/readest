@@ -19,6 +19,7 @@ import { useSettingsStore } from '@/store/settingsStore';
 import { flushSettingsPublish } from '@/services/sync/replicaSettingsSync';
 import { broadcastGlobalSettings } from '@/utils/settingsSync';
 import { getDirFromLanguage } from '@/utils/rtl';
+import { releasePickedFile } from '@/utils/file';
 import Dialog from '@/components/Dialog';
 
 export const setBackupDialogVisible = (visible: boolean) => {
@@ -43,6 +44,7 @@ interface BackupResult {
   type: 'backup' | 'restore';
   booksAdded?: number;
   booksUpdated?: number;
+  filesSkipped?: number;
   libraryRestored?: boolean;
   settingsRestored?: boolean;
 }
@@ -159,7 +161,7 @@ export const BackupWindow: React.FC<BackupWindowProps> = ({ onPullLibrary }) => 
         ? result.files[0].file
         : await appService.openFile(result.files[0]!.path!, 'None');
 
-      const { booksAdded, booksUpdated, libraryRestored, settingsRestored } =
+      const { booksAdded, booksUpdated, filesSkipped, libraryRestored, settingsRestored } =
         await restoreFromBackupZip(
           appService,
           zipFile,
@@ -167,7 +169,7 @@ export const BackupWindow: React.FC<BackupWindowProps> = ({ onPullLibrary }) => 
             setProgress({ current, total, currentFile });
           },
           result.files[0]?.path,
-        );
+        ).finally(() => releasePickedFile(zipFile));
 
       // The restore wrote settings.json; load it so the next save doesn't
       // write the old in-memory settings back over it.
@@ -197,6 +199,7 @@ export const BackupWindow: React.FC<BackupWindowProps> = ({ onPullLibrary }) => 
         type: 'restore',
         booksAdded: Math.min(booksAdded, booksCount),
         booksUpdated: Math.min(booksUpdated, booksCount),
+        filesSkipped,
         libraryRestored,
         settingsRestored,
       });
@@ -370,6 +373,11 @@ export const BackupWindow: React.FC<BackupWindowProps> = ({ onPullLibrary }) => 
                         .filter(Boolean)
                         .join(' ')}
                 </p>
+                {!!result.filesSkipped && (
+                  <p className='text-base-content mt-2 text-sm'>
+                    {_('Damaged files left out: {{skipped}}', { skipped: result.filesSkipped })}
+                  </p>
+                )}
               </div>
             </div>
           )}

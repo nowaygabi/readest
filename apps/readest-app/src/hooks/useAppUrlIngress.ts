@@ -8,6 +8,7 @@ import { eventDispatcher } from '@/utils/event';
 import { isGoogleOAuthRedirectUrl } from '@/services/sync/providers/gdrive/auth/reverseDnsRedirect';
 import { isOneDriveOAuthRedirectUrl } from '@/services/sync/providers/onedrive/microsoftOAuthConfig';
 import { isDropboxOAuthRedirectUrl } from '@/services/sync/providers/dropbox/dropboxOAuthConfig';
+import { isAniListOAuthRedirectUrl } from '@/services/anilist/anilistOAuth';
 import { isOPDSAuthCallbackUrl } from '@/app/opds/utils/opdsAuth';
 
 interface SingleInstancePayload {
@@ -86,6 +87,7 @@ export function useAppUrlIngress() {
           !isGoogleOAuthRedirectUrl(url) &&
           !isOneDriveOAuthRedirectUrl(url) &&
           !isDropboxOAuthRedirectUrl(url) &&
+          !isAniListOAuthRedirectUrl(url) &&
           !isOPDSAuthCallbackUrl(url),
       );
       if (!appUrls.length) return;
@@ -96,8 +98,8 @@ export function useAppUrlIngress() {
     const unlistenSingleInstance = getCurrentWindow().listen<SingleInstancePayload>(
       'single-instance',
       ({ payload }) => {
-        const url = payload.args?.[1];
-        if (url) dispatch([url]);
+        const urls = (payload.args ?? []).slice(1).filter((arg) => arg && !arg.startsWith('-'));
+        if (urls.length) dispatch(urls);
       },
     );
 

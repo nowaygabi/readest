@@ -28,6 +28,7 @@ import { debounce } from '@/utils/debounce';
 import { getChapterScreensVersion, subscribeChapterScreens } from '@/utils/chapterScreens';
 import { getScreenPageFraction, getScreenPageInfo, usesScreenPages } from '../../utils/screenPages';
 import { isForcedMobileLayout } from '../../utils/mobileLayout';
+import { isTurnTaken } from '../../utils/readerTurn';
 import { RSVPControl } from '../rsvp';
 import MobileFooterBar from './MobileFooterBar';
 import DesktopFooterBar from './DesktopFooterBar';
@@ -39,11 +40,13 @@ const FooterBar: React.FC<FooterBarProps> = ({
   bookFormat,
   isHoveredAnim,
   gridInsets,
+  overlayInsets = gridInsets,
 }) => {
   const _ = useTranslation();
   const isUiRtl = getDirFromUILanguage() === 'rtl';
   const { appService } = useEnv();
   const isIPhoneDuo = useThemeStore((s) => s.isIPhoneDuo);
+  const navigationBarInsets = useThemeStore((s) => s.navigationBarInsets);
   // The book's config and progress change on every page turn and progress
   // save; the footer shows neither, and its callbacks read them when they run.
   const getConfig = useBookDataStore((s) => s.getConfig);
@@ -64,6 +67,8 @@ const FooterBar: React.FC<FooterBarProps> = ({
   const isSideBarVisible = useSidebarStore((s) => s.isSideBarVisible);
   const isSideBarPinned = useSidebarStore((s) => s.isSideBarPinned);
   const setSideBarVisible = useSidebarStore((s) => s.setSideBarVisible);
+  const setSideBarBookKey = useSidebarStore((s) => s.setSideBarBookKey);
+  const setSearchBarVisible = useSidebarStore((s) => s.setSearchBarVisible);
   const acquireBackKeyInterception = useDeviceControlStore((s) => s.acquireBackKeyInterception);
   const releaseBackKeyInterception = useDeviceControlStore((s) => s.releaseBackKeyInterception);
 
@@ -142,19 +147,19 @@ const FooterBar: React.FC<FooterBarProps> = ({
   );
 
   const handleGoPrevPage = useCallback(() => {
-    view?.renderer.prev(undefined, { discrete: true });
+    if (view && !isTurnTaken(view, false)) view.renderer.prev(undefined, { discrete: true });
   }, [view]);
 
   const handleGoNextPage = useCallback(() => {
-    view?.renderer.next(undefined, { discrete: true });
+    if (view && !isTurnTaken(view, true)) view.renderer.next(undefined, { discrete: true });
   }, [view]);
 
   const handleGoPrevSection = useCallback(() => {
-    view?.renderer.prevSection?.();
+    if (view && !isTurnTaken(view, false)) view.renderer.prevSection?.();
   }, [view]);
 
   const handleGoNextSection = useCallback(() => {
-    view?.renderer.nextSection?.();
+    if (view && !isTurnTaken(view, true)) view.renderer.nextSection?.();
   }, [view]);
 
   const handleGoBack = useCallback(() => {
@@ -188,9 +193,12 @@ const FooterBar: React.FC<FooterBarProps> = ({
         if (config?.viewSettings) {
           setConfig(bookKey, { viewSettings: { ...config.viewSettings, sideBarTab: 'toc' } });
         }
+        setSideBarBookKey(bookKey);
+        setSearchBarVisible(false);
         setSideBarVisible(true);
       } else if (tab === 'note') {
         setHoveredBookKey('');
+        setSideBarBookKey(bookKey);
         setSideBarVisible(true);
         if (config?.viewSettings) {
           setConfig(bookKey, {
@@ -207,6 +215,8 @@ const FooterBar: React.FC<FooterBarProps> = ({
       setConfig,
       setBottomBarTab,
       setSideBarVisible,
+      setSideBarBookKey,
+      setSearchBarVisible,
       setHoveredBookKey,
       handleSpeakText,
     ],
@@ -274,9 +284,22 @@ const FooterBar: React.FC<FooterBarProps> = ({
 
   const forceMobileLayout = isForcedMobileLayout(appService?.isMobile, isIPhoneDuo);
 
+  const hasMobileLayout = forceMobileLayout || window.innerWidth < 640;
+  const position = getFooterBarPosition(hasMobileLayout, isSideBarPinned);
+
+  // A fixed bar spans the screen, so it meets Android's navigation buttons
+  // whichever book it is for.
+  const barInsets = useMemo(
+    () =>
+      navigationBarInsets && position === 'fixed'
+        ? { ...gridInsets, left: navigationBarInsets.left, right: navigationBarInsets.right }
+        : gridInsets,
+    [gridInsets, navigationBarInsets, position],
+  );
+
   const commonProps: FooterBarChildProps = {
     bookKey,
-    gridInsets,
+    gridInsets: barInsets,
     actionTab,
     progressValid,
     progressFraction,
@@ -295,7 +318,7 @@ const FooterBar: React.FC<FooterBarProps> = ({
     !forceMobileLayout && 'sm:h-[52px] sm:bg-base-100 not-eink:sm:border-none',
     'not-eink:border-base-300/50 eink:border-base-content border-t',
     'transition-[opacity,transform] duration-300',
-    getFooterBarPosition(forceMobileLayout || window.innerWidth < 640, isSideBarPinned),
+    position,
     appService?.hasRoundedWindow &&
       (isUiRtl ? 'rounded-window-bottom-left' : 'rounded-window-bottom-right'),
     !isSideBarVisible &&
@@ -349,10 +372,24 @@ const FooterBar: React.FC<FooterBarProps> = ({
         role='contentinfo'
         aria-label={_('Footer Bar')}
         className={containerClasses}
+        // Android's navigation buttons (#9231): the desktop row, on a tablet in
+        // landscape, sits above them. The mobile layout reaches behind them and
+        // pads its rows; a fixed one meets them whichever book it is for.
+        style={
+          !navigationBarInsets
+            ? undefined
+            : !hasMobileLayout
+              ? { marginBottom: 'var(--cell-navigation-bar-bottom)' }
+              : position === 'fixed'
+                ? ({
+                    '--cell-navigation-bar-bottom': `${navigationBarInsets.bottom}px`,
+                  } as React.CSSProperties)
+                : undefined
+        }
         onFocus={() =>
           !appService?.isMobile && !isWindowFocusRestore() && setHoveredBookKey(bookKey)
         }
-        onMouseLeave={() => window.innerWidth >= 640 && setHoveredBookKey('')}
+        onMouseLeave={() => !isMobile && setHoveredBookKey('')}
       >
         {showTools && (
           <>
@@ -366,7 +403,7 @@ const FooterBar: React.FC<FooterBarProps> = ({
       )}
 
       <TTSControl bookKey={bookKey} gridInsets={gridInsets} />
-      <RSVPControl bookKey={bookKey} gridInsets={gridInsets} />
+      <RSVPControl bookKey={bookKey} gridInsets={overlayInsets} />
     </>
   );
 };

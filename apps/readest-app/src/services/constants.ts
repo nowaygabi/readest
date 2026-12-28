@@ -19,6 +19,7 @@ import {
 } from '@/types/book';
 import {
   HardcoverSettings,
+  AniListSettings,
   NeoDBSettings,
   PageboundSettings,
   BookOrbitSettings,
@@ -89,6 +90,8 @@ export const SUPPORTED_BOOK_EXTS = [
   // entry point lets them through to that conversion.
   'docx',
   'rtf',
+  // An audiobook: importBook reads its tags, and it plays in the player (#9153).
+  'm4b',
 ];
 export const BOOK_ACCEPT_FORMATS = SUPPORTED_BOOK_EXTS.map((ext) => `.${ext}`).join(', ');
 export const BOOK_UNGROUPED_NAME = '';
@@ -171,6 +174,14 @@ export const DEFAULT_NEODB_SETTINGS = {
   lastSyncedAt: 0,
   autoSync: false,
 } as NeoDBSettings;
+
+export const DEFAULT_ANILIST_SETTINGS: AniListSettings = {
+  enabled: false,
+  accessToken: '',
+  username: '',
+  series: {},
+  lastSyncedAt: 0,
+};
 
 export const NOTION_API_BASE_URL = 'https://api.notion.com/v1';
 export const NOTION_API_VERSION = '2026-03-11';
@@ -335,6 +346,7 @@ export const DEFAULT_SYSTEM_SETTINGS: Partial<SystemSettings> = {
   hardcover: DEFAULT_HARDCOVER_SETTINGS,
   pagebound: DEFAULT_PAGEBOUND_SETTINGS,
   neodb: DEFAULT_NEODB_SETTINGS,
+  anilist: DEFAULT_ANILIST_SETTINGS,
   notion: DEFAULT_NOTION_SETTINGS,
   obsidian: DEFAULT_OBSIDIAN_SETTINGS,
   webdav: DEFAULT_WEBDAV_SETTINGS,
@@ -427,6 +439,7 @@ export const DEFAULT_BOOK_FONT: BookFont = {
   ignorePublisherFonts: [],
   defaultFont: 'Serif',
   defaultCJKFont: 'LXGW WenKai GB Screen',
+  fallbackFonts: [],
   defaultFontSize: 16,
   minimumFontSize: 8,
   fontWeight: 400,
@@ -446,6 +459,8 @@ export const DEFAULT_BOOK_LAYOUT: BookLayout = {
   scrolled: false,
   scrolledDirection: 'vertical',
   webtoonMode: false,
+  trimComicMargins: false,
+  splitWidePages: false,
   lockHorizontalPan: false,
   noContinuousScroll: false,
   disableClick: false,
@@ -507,11 +522,14 @@ export const DEFAULT_BOOK_STYLE: BookStyle = {
   useBookLayout: false,
 
   zoomMode: 'fit-page',
+  scrolledZoomMode: 'fit-width',
   spreadMode: 'auto',
   keepCoverSpread: true,
   invertImgColorInDark: false,
   transparentImageBackground: false,
   applyThemeToPDF: false,
+  trimPDFMargins: false,
+  pdfCrop: { enabled: false, top: 0, right: 0, bottom: 0, left: 0, mirror: false },
   contrast: 100,
 };
 
@@ -663,6 +681,7 @@ export const DEFAULT_ANNOTATOR_CONFIG: AnnotatorConfig = {
   showInstantDrawButton: true,
   keepSelectionAfterLookup: false,
   annotationToolbarItems: DEFAULT_ANNOTATION_TOOLBAR_ITEMS,
+  annotationToolbarMoreItems: [],
   copyToNotebook: false,
   copyWithCitation: false,
   noteExportConfig: DEFAULT_NOTE_EXPORT_CONFIG,

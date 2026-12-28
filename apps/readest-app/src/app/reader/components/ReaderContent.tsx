@@ -7,6 +7,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 
 import { Book } from '@/types/book';
 import { useEnv } from '@/context/EnvContext';
+import { useAppShellVisible } from '@/context/AppShellContext';
 import { useSettingsStore } from '@/store/settingsStore';
 import { flushPendingLibrarySave, useBookDataStore } from '@/store/bookDataStore';
 import { useLibraryStore } from '@/store/libraryStore';
@@ -24,12 +25,15 @@ import { isTauriAppPlatform } from '@/services/environment';
 import { ttsSessionManager } from '@/services/tts/TTSSessionManager';
 import { splitLibraryOpenIds } from '@/utils/audiobook';
 import { uniqueId } from '@/utils/misc';
+import { notifyLaunchReady } from '@/utils/launchReady';
 import { eventDispatcher } from '@/utils/event';
+import { releaseScreen } from '@/utils/holdScreen';
 import { transitionAway } from '@/utils/viewTransition';
 import {
   closeReaderWindowOrGoToLibrary,
   ensureMainLibraryWindow,
   navigateToLibrary,
+  navigateToReader,
 } from '@/utils/nav';
 import { clearDiscordPresence } from '@/utils/discord';
 import { getLockedPanX } from '../utils/lockedPan';
@@ -57,6 +61,7 @@ import AudiobookPairingDialog from './audiobook/AudiobookPairingDialog';
 import HardcoverLinkDialog from './hardcover/HardcoverLinkDialog';
 import PageboundLinkDialog from './pagebound/PageboundLinkDialog';
 import NeoDBLinkDialog from './neodb/NeoDBLinkDialog';
+import AniListLinkDialog from './anilist/AniListLinkDialog';
 import ModalPortal from '@/components/ModalPortal';
 import NotebookTransitionAlert from './notebook/NotebookTransitionAlert';
 import OpeningCover from './OpeningCover';
@@ -106,6 +111,7 @@ const ReaderContent: React.FC<{ ids?: string; settings: SystemSettings }> = ({ i
   const [hardcoverLinkBookKey, setHardcoverLinkBookKey] = useState<string | null>(null);
   const [pageboundLinkBookKey, setPageboundLinkBookKey] = useState<string | null>(null);
   const [neodbLinkBookKey, setNeoDBLinkBookKey] = useState<string | null>(null);
+  const [anilistLinkBookKey, setAniListLinkBookKey] = useState<string | null>(null);
   // What the render reads from the book data: which books are loaded, not their configs, which
   // change on every page turn.
   useBookDataStore((s) => s.getBookData(bookKeys?.[0] ?? '')?.book);
@@ -142,6 +148,22 @@ const ReaderContent: React.FC<{ ids?: string; settings: SystemSettings }> = ({ i
   useGamepad({
     enabled: appService !== null && gamepadEnabled && (!isAndroidApp || androidGamepadConnected),
   });
+
+  const loadBook = (id: string, key: string, isPrimary: boolean) =>
+    initViewState(envConfig, id, key, isPrimary).catch((error) => {
+      console.log('Error initializing book', key, error);
+      setErrorLoading(true);
+      releaseScreen();
+      eventDispatcher.dispatch('toast', {
+        message: _('Unable to open book'),
+        callback: async () => {
+          const service = await envConfig.getAppService();
+          await closeReaderWindowOrGoToLibrary(service, router);
+        },
+        timeout: 2000,
+        type: 'error',
+      });
+    });
 
   useEffect(() => {
     if (isInitiating.current) return;
@@ -182,19 +204,7 @@ const ReaderContent: React.FC<{ ids?: string; settings: SystemSettings }> = ({ i
       const isPrimary = !uniqueIds.has(id);
       uniqueIds.add(id);
       if (!getViewState(key)) {
-        initViewState(envConfig, id, key, isPrimary).catch((error) => {
-          console.log('Error initializing book', key, error);
-          setErrorLoading(true);
-          eventDispatcher.dispatch('toast', {
-            message: _('Unable to open book'),
-            callback: async () => {
-              const service = await envConfig.getAppService();
-              await closeReaderWindowOrGoToLibrary(service, router);
-            },
-            timeout: 2000,
-            type: 'error',
-          });
-        });
+        loadBook(id, key, isPrimary);
         if (index === 0) setSideBarBookKey(key);
       }
     });
@@ -218,15 +228,21 @@ const ReaderContent: React.FC<{ ids?: string; settings: SystemSettings }> = ({ i
       const detail = event.detail as { bookKey?: string } | undefined;
       if (detail?.bookKey) setNeoDBLinkBookKey(detail.bookKey);
     };
+    const handleLinkAniListSeries = (event: CustomEvent) => {
+      const detail = event.detail as { bookKey?: string } | undefined;
+      if (detail?.bookKey) setAniListLinkBookKey(detail.bookKey);
+    };
     eventDispatcher.on('manage-audiobook', handleManageAudiobook);
     eventDispatcher.on('hardcover-link-book', handleLinkHardcoverBook);
     eventDispatcher.on('pagebound-link-book', handleLinkPageboundBook);
     eventDispatcher.on('neodb-link-book', handleLinkNeoDBBook);
+    eventDispatcher.on('anilist-link-series', handleLinkAniListSeries);
     return () => {
       eventDispatcher.off('manage-audiobook', handleManageAudiobook);
       eventDispatcher.off('hardcover-link-book', handleLinkHardcoverBook);
       eventDispatcher.off('pagebound-link-book', handleLinkPageboundBook);
       eventDispatcher.off('neodb-link-book', handleLinkNeoDBBook);
+      eventDispatcher.off('anilist-link-series', handleLinkAniListSeries);
     };
   }, []);
 
@@ -286,12 +302,14 @@ const ReaderContent: React.FC<{ ids?: string; settings: SystemSettings }> = ({ i
     eventDispatcher.on('beforereload', handleCloseBooks);
     eventDispatcher.on('close-reader', handleCloseReaderToLibrary);
     eventDispatcher.on('go-to-library', handleCloseBooksToLibrary);
+    eventDispatcher.on('read-next-book', handleReadNextBook);
     eventDispatcher.on('quit-app', handleCloseBooks);
     return () => {
       window.removeEventListener('beforeunload', handleCloseBooks);
       eventDispatcher.off('beforereload', handleCloseBooks);
       eventDispatcher.off('close-reader', handleCloseReaderToLibrary);
       eventDispatcher.off('go-to-library', handleCloseBooksToLibrary);
+      eventDispatcher.off('read-next-book', handleReadNextBook);
       eventDispatcher.off('quit-app', handleCloseBooks);
       unlistenOnCloseWindow?.then((fn) => fn());
     };
@@ -438,6 +456,24 @@ const ReaderContent: React.FC<{ ids?: string; settings: SystemSettings }> = ({ i
     });
   };
 
+  // The next book of the series takes the place of the one just finished, in the
+  // same window and history entry, so Back leaves it for the library. Its Read
+  // Aloud stops: the player that could pause it goes with it.
+  const handleReadNextBook = async (event: CustomEvent) => {
+    const { bookHash } = event.detail as { bookHash: string };
+    await runNotebookTransition(bookKeys, async () => {
+      await closeBooks(false);
+      retrySaveRef.current = undefined;
+      const key = `${bookHash}-${uniqueId()}`;
+      const book = useLibraryStore.getState().getBookByHash(bookHash);
+      if (book && !getBookData(bookHash)?.bookDoc) setOpening({ key, book });
+      setBookKeys([key]);
+      loadBook(bookHash, key, true);
+      setSideBarBookKey(key);
+      navigateToReader(router, [bookHash], '', { scroll: false, replace: true });
+    });
+  };
+
   // Also wired directly to beforeunload/quit-app/window-close, which pass an
   // event object: only a literal `true` keeps TTS alive. Returns the close so
   // the window-close and quit paths can await it before the app exits; a
@@ -561,6 +597,17 @@ const ReaderContent: React.FC<{ ids?: string; settings: SystemSettings }> = ({ i
     if (openedQuickly || openingReplaced) setOpening(null);
   }, [openedQuickly, openingReplaced]);
 
+  // The book, its cover or spinner, or the error toast.
+  const appShellVisible = useAppShellVisible();
+  const firstBookKey = bookKeys?.[0];
+  const hasVisibleContent =
+    errorLoading ||
+    (!!firstBookKey &&
+      (loading || (!!getBookData(firstBookKey)?.bookDoc && !!getViewSettings(firstBookKey))));
+  useEffect(() => {
+    if (hasVisibleContent && appShellVisible) notifyLaunchReady();
+  }, [hasVisibleContent, appShellVisible]);
+
   const isWebPwa = appService?.appPlatform === 'web' && appService.hasSafeAreaInset;
   if (!bookKeys || bookKeys.length === 0) return null;
   // Rendered at the same place in both branches below, so the cover stays up
@@ -621,6 +668,12 @@ const ReaderContent: React.FC<{ ids?: string; settings: SystemSettings }> = ({ i
         )}
         {neodbLinkBookKey && (
           <NeoDBLinkDialog bookKey={neodbLinkBookKey} onClose={() => setNeoDBLinkBookKey(null)} />
+        )}
+        {anilistLinkBookKey && (
+          <AniListLinkDialog
+            bookKey={anilistLinkBookKey}
+            onClose={() => setAniListLinkBookKey(null)}
+          />
         )}
         <Notebook />
         <LocalSendManager />

@@ -19,15 +19,17 @@ import {
 } from '@/services/tts';
 import { DEFAULT_SENTENCE_GAP_SEC } from '@/services/tts/EdgeTTSClient';
 import { loadOverlayRecording } from '@/services/audiobookshelf/overlayRecording';
-import { resolveTargetLang } from '@/services/translators/utils';
+import { getTTSTargetLang } from '@/services/translators/utils';
 import { DEFAULT_PARAGRAPH_GAP_SEC, TTSLoopState } from '@/services/tts/TTSController';
 import { scaleGapForRate } from '@/services/tts/gap';
+import { MEDIA_OVERLAY_VOICE_ID } from '@/services/tts/mediaOverlay';
 import { eventDispatcher } from '@/utils/event';
 import { MEDIA_HIGHLIGHT_KEY } from '@/utils/shortcutKeys';
 import { genSSMLRaw, parseSSMLLang } from '@/utils/ssml';
 import { throttle } from '@/utils/throttle';
 import { isCfiInLocation, startInNextText } from '@/utils/cfi';
 import { getLocale } from '@/utils/misc';
+import { isBookLanguageSet } from '@/utils/book';
 import { getPDFSpeechLang } from '@/utils/lang';
 import { estimateTTSTime } from '@/utils/ttsTime';
 import { pageAxisOffset, pageBreakFraction } from '@/utils/ttsPageFollow';
@@ -51,6 +53,11 @@ import {
   placesScrolledFollow,
   showsPagesAround,
 } from '../utils/followRange';
+import {
+  getNarrationProblemMessage,
+  isLastingNarrationProblem,
+  isPassingNarrationProblem,
+} from '../utils/narrationProblem';
 
 interface UseTTSControlProps {
   bookKey: string;
@@ -61,6 +68,10 @@ interface UseTTSControlProps {
 // one sentence is sounding. Fine enough that the turn is not noticeably late,
 // coarse enough to cost nothing next to the audio clock it reads.
 const PAGE_FOLLOW_INTERVAL_MS = 200;
+
+// The lasting narration problems told since the app started, by book, pairing
+// and problem: a reader who leaves the book as it is hears of one once.
+const toldNarrationProblems = new Set<string>();
 
 // A wheel tick's scroll starts within a frame or two, even under load.
 const WHEEL_SCROLL_MS = 300;
@@ -87,6 +98,7 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
   const setViewSettings = useReaderStore((s) => s.setViewSettings);
   const setTTSLocation = useReaderStore((s) => s.setTTSLocation);
   const setTTSEnabled = useReaderStore((s) => s.setTTSEnabled);
+  const viewInited = useReaderStore((s) => !!s.viewStates[bookKey]?.inited);
   const { getMergedRules } = useProofreadStore();
 
   const [ttsLang, setTtsLang] = useState<string>('en');
@@ -120,6 +132,12 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
   // initializing when the user turns read aloud off is cancelled (and never
   // blocks the next start).
   const startGenerationRef = useRef(0);
+  // Counts the voices picked, so that a slow narration retry gives way to one.
+  const voicePickRef = useRef(0);
+  // Whether the start under way is to wait for Play. The player shows before
+  // the voices are ready, and there is nothing yet for the controller to pause.
+  // null once it has the text, and without a start.
+  const pausedStartRef = useRef<boolean | null>(null);
   // Last broadcast playback state, so a follower engaging mid-session can be
   // replayed the current state on demand (see handleTTSSyncRequest).
   const playbackStateRef = useRef<'playing' | 'paused' | 'stopped'>('stopped');
@@ -226,9 +244,19 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
     handleSetRate(detail.rate);
   };
 
+  const toggleStart = () => {
+    const wasPaused = pausedStartRef.current;
+    if (wasPaused === null) return false;
+    pausedStartRef.current = !wasPaused;
+    setIsPlaying(wasPaused);
+    setIsPaused(!wasPaused);
+    emitPlaybackState(wasPaused ? 'playing' : 'paused');
+    return true;
+  };
+
   const handleTTSTogglePlay = async (event: CustomEvent) => {
     const detail = event.detail as { bookKey: string } | undefined;
-    if (detail?.bookKey !== bookKey) return;
+    if (detail?.bookKey !== bookKey || toggleStart()) return;
     const ttsController = ttsControllerRef.current;
     if (!ttsController) return;
     if (ttsController.state === 'playing') {
@@ -350,11 +378,21 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
     let cancelled = false;
     const tryAdopt = async (): Promise<boolean> => {
       if (cancelled || isStartingTTSRef.current) return false;
+      // Stopped while the book was opening: there is nothing left to adopt.
+      const live = ttsSessionManager.getSessionByHash(bookHash);
+      if (asTTSController(live?.controller) !== sessionController) return true;
       const view = getView(bookKey);
       // A remount under the same key (back from another route) still holds the
       // previous, detached view until the new one opens: highlights drawn
       // there never show.
       if (!view?.isConnected) return false;
+      // A PDF page's text comes with the drawn page: before that there is
+      // nothing on it to place a highlight by.
+      if (
+        getBookData(bookKey)?.book?.format === 'PDF' &&
+        !useReaderStore.getState().viewStates[bookKey]?.inited
+      )
+        return false;
       isStartingTTSRef.current = true;
       try {
         const controller = sessionController;
@@ -399,6 +437,7 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
           bookKey,
           preprocessCallback: preprocessSSMLForTTS,
           onSectionChange: handleSectionChange,
+          getRoles: () => getViewSettings(bookKey)?.ttsRoles,
         });
         ttsMediaBridge.refreshPlaybackState(controller);
         const speakingLang = controller.getSpeakingLang();
@@ -426,6 +465,23 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bookKey]);
+
+  // Trim White Margins opens a PDF in a new view under this same reader. Read
+  // on in it once its page is drawn.
+  useEffect(() => {
+    const controller = ttsControllerRef.current;
+    const view = getView(bookKey);
+    if (!viewInited || !view || !controller || controller.view === view) return;
+    controller
+      .attachView(view, {
+        bookKey,
+        preprocessCallback: preprocessSSMLForTTS,
+        onSectionChange: handleSectionChange,
+        getRoles: () => getViewSettings(bookKey)?.ttsRoles,
+      })
+      .catch((err) => console.warn('TTS view swap failed:', err));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewInited]);
 
   // Controller event listeners (re-registered when ttsController changes)
   useEffect(() => {
@@ -684,6 +740,8 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
     // local optimistic taps. Transit 'stopped' (every paragraph advance) is
     // ignored; terminal stops arrive via explicit stop paths.
     const handleStateChange = (e: Event) => {
+      // Setting up a start passes through paused states nobody asked for.
+      if (pausedStartRef.current !== null) return;
       const { state } = (e as CustomEvent<{ state: string }>).detail;
       if (state === 'playing') {
         setIsPlaying(true);
@@ -804,7 +862,7 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
     view.addEventListener('create-overlay', redraw);
     return () => view.removeEventListener('create-overlay', redraw);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ttsController, bookKey]);
+  }, [ttsController, bookKey, viewInited]);
 
   // Turning the phone or resizing the window keeps a scrolled view's top edge
   // where it was on its page. That can leave the voice off screen, and in a PDF
@@ -850,7 +908,7 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
     observer.observe(renderer);
     return () => observer.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ttsController, bookKey]);
+  }, [ttsController, bookKey, viewInited]);
 
   // Location tracking — keep followingTTSLocationRef in sync with showBackToCurrentTTSLocation
   useEffect(() => {
@@ -896,7 +954,7 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
       renderer.removeEventListener('scroll', handleScroll);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ttsController, bookKey]);
+  }, [ttsController, bookKey, viewInited]);
 
   // Location tracking — handleBackToCurrentTTSLocation
   const handleBackToCurrentTTSLocation = () => {
@@ -918,28 +976,10 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
     return estimateTTSTime(progress, rate);
   }, [progress, viewSettings?.ttsRate]);
 
-  const getTTSTargetLang = useCallback((): string | null => {
-    const vs = getViewSettings(bookKey);
-    const ttsReadAloudText = vs?.ttsReadAloudText;
-    if (vs?.translationEnabled && ttsReadAloudText === 'translated') {
-      return resolveTargetLang(vs?.translateTargetLang, bookData?.book) || getLocale();
-    } else if (vs?.translationEnabled && ttsReadAloudText === 'source') {
-      return bookData?.book?.primaryLanguage || '';
-    }
-    return null;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    bookKey,
-    getBookData,
-    getViewSettings,
-    viewSettings?.translationEnabled,
-    viewSettings?.ttsReadAloudText,
-    viewSettings?.translateTargetLang,
-  ]);
-
+  const ttsTargetLang = getTTSTargetLang(viewSettings, bookData?.book);
   useEffect(() => {
-    ttsControllerRef.current?.setTargetLang(getTTSTargetLang() || '');
-  }, [getTTSTargetLang]);
+    ttsControllerRef.current?.setTargetLang(ttsTargetLang);
+  }, [bookKey, ttsTargetLang]);
 
   // SSML preprocessing
   const transformCtx: TransformContext = useMemo(
@@ -1100,6 +1140,7 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
       // Cancels a start still initializing, and lets the next one through.
       startGenerationRef.current++;
       isStartingTTSRef.current = false;
+      pausedStartRef.current = null;
       setTtsController(null);
       setIsPlaying(false);
       emitPlaybackState('stopped');
@@ -1123,6 +1164,39 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [appService],
   );
+
+  // The book's narration can't be used, and another voice has started (#9711).
+  const tellNarrationProblem = (
+    ttsController: TTSController,
+    playsAudiobook = ttsController.narrationActive,
+  ) => {
+    const problem = ttsController.narrationProblem;
+    if (!problem) return;
+    if (isLastingNarrationProblem(problem)) {
+      const { book, config } = getBookData(bookKey) ?? {};
+      const told = `${book?.hash}-${config?.audiobook?.createdAt}-${problem}`;
+      if (toldNarrationProblems.has(told)) return;
+      toldNarrationProblems.add(told);
+    }
+    const canRetry = isPassingNarrationProblem(problem) && !playsAudiobook;
+    eventDispatcher.dispatch('toast', {
+      type: 'warning',
+      message: getNarrationProblemMessage(_, problem, playsAudiobook),
+      ...(canRetry
+        ? { action: { label: _('Retry'), onClick: () => retryNarration(ttsController) } }
+        : {}),
+    });
+  };
+
+  const retryNarration = async (ttsController: TTSController) => {
+    const voicePick = voicePickRef.current;
+    const found = await ttsController.retryNarration();
+    // Stopped, the book closed, or another voice picked, meanwhile.
+    if (ttsControllerRef.current !== ttsController || !ttsController.isViewAttached) return;
+    if (voicePickRef.current !== voicePick) return;
+    if (found) handleSetVoice(MEDIA_OVERLAY_VOICE_ID, ttsController.ttsLang);
+    tellNarrationProblem(ttsController, found);
+  };
 
   // handleTTSSpeak / handleTTSStop (plain functions, registered once at mount via closure)
   const handleTTSSpeak = async (event: CustomEvent) => {
@@ -1206,6 +1280,7 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
         // starting. The catch handler rolls both back if the start fails.
         setShowIndicator(true);
         setIsPlaying(true);
+        pausedStartRef.current = false;
         const ttsController = new TTSController(
           appService,
           view,
@@ -1216,14 +1291,15 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
         ttsController.setSkipInlineAnnotations(viewSettings.ttsSkipInlineAnnotations ?? false);
         ttsController.setSkipEmbeddedTranslation(viewSettings.hideEmbeddedTranslation ?? false);
         ttsController.setCustomTTSServices(getEnabledCustomTTSServices);
+        ttsController.getRoles = () => getViewSettings(bookKey)?.ttsRoles;
         // The constructor takes the view directly (attachView, which also binds
         // this, only runs on the background-session reattach path), so set the
         // book key here or the per-book audio cache never gets a hash to open.
         ttsController.bookKey = bookKey;
         ttsController.pairedAudiobook = bookData.config?.audiobook;
         const { book } = bookData;
-        ttsController.loadOverlayRecording = () =>
-          loadOverlayRecording(appService, book, view.book, bookData.config?.audiobook);
+        ttsController.loadOverlayRecording = (askServer) =>
+          loadOverlayRecording(appService, book, view.book, bookData.config?.audiobook, askServer);
         ttsControllerRef.current = ttsController;
         setTtsController(ttsController);
         ttsSessionManager.claim(bookKey, ttsController, {
@@ -1265,13 +1341,14 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
           return;
         }
         const speechSection = view.renderer.getContents().find((x) => x.index === ttsFromIndex);
-        const primaryLang =
-          bookData.book.format === 'PDF'
-            ? getPDFSpeechLang(
-                bookData.book.primaryLanguage,
-                speechSection?.doc.body?.textContent || '',
-              )
-            : bookData.book.primaryLanguage;
+        const isPDF = bookData.book.format === 'PDF';
+        const primaryLang = isPDF
+          ? getPDFSpeechLang(
+              bookData.book.primaryLanguage,
+              speechSection?.doc.body?.textContent || '',
+              isBookLanguageSet(bookData.book, bookData.bookDoc?.metadata.language),
+            )
+          : bookData.book.primaryLanguage;
         ttsController.sentenceTint = !viewSettings.isEink;
         // Registered at mount: read the theme as it is now.
         const theme = useThemeStore.getState();
@@ -1291,33 +1368,48 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
         // narrated, rather than handing it text it cannot synthesize — which
         // ended the utterance immediately and killed the session.
         const speakSelection = oneTime && !!ttsSpeakRange;
+        // The sentence a PDF starts on can be in another script than its page.
+        // Its page is split into sentences in this language, so set it first.
+        const pdfLang = isPDF && !speakSelection ? parseSSMLLang('', primaryLang) : '';
+        if (pdfLang) ttsController.setLang(pdfLang);
         const narrateSelection = speakSelection && ttsController.narrationActive;
         const ssml =
           speakSelection && !narrateSelection
             ? genSSMLRaw(ttsSpeakRange!.toString().trim())
             : narrateSelection
-              ? ttsController.startFromRange(ttsSpeakRange!)
+              ? ttsController.startFromRange(ttsSpeakRange!, ttsFromIndex)
               : ttsFromRange
-                ? ttsController.startFromRange(ttsFromRange)
+                ? ttsController.startFromRange(ttsFromRange, ttsFromIndex)
                 : view.tts?.start();
         if (ssml) {
-          const lang = parseSSMLLang(ssml, primaryLang) || 'en';
-          setIsPlaying(true);
-          emitPlaybackState('playing');
+          const lang = pdfLang || parseSSMLLang(ssml, primaryLang) || 'en';
+          if (!pausedStartRef.current) emitPlaybackState('playing');
           setTtsLang(lang);
 
-          ttsController.setLang(lang);
+          if (!pdfLang) ttsController.setLang(lang);
           ttsController.setRate(viewSettings.ttsRate);
           ttsController.setSentenceGap(viewSettings.ttsSentenceGap ?? DEFAULT_SENTENCE_GAP_SEC);
           ttsController.setParagraphGap(viewSettings.ttsParagraphGap ?? DEFAULT_PARAGRAPH_GAP_SEC);
           // Narrating a selection is an ordinary session started at that point,
           // so it must not be treated as a one-shot utterance that stops the
           // session the moment the first clip ends.
-          ttsController.speak(ssml, oneTime && !narrateSelection, () => handleStop(bookKey));
-          ttsController.setTargetLang(getTTSTargetLang() || '');
+          ttsController.speak(
+            ssml,
+            oneTime && !narrateSelection,
+            () => handleStop(bookKey),
+            () => {
+              if (startGenerationRef.current !== generation) return false;
+              const paused = !!pausedStartRef.current;
+              pausedStartRef.current = null;
+              return paused;
+            },
+          );
+          ttsController.setTargetLang(getTTSTargetLang(getViewSettings(bookKey), bookData.book));
+          tellNarrationProblem(ttsController);
         } else {
           // Nothing to speak: roll back the optimistic playing state.
           setIsPlaying(false);
+          pausedStartRef.current = null;
         }
         setTtsClientsInitialized(true);
         syncClientCapabilities();
@@ -1330,6 +1422,7 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
         onRequestHidePanel?.();
         setShowIndicator(false);
         setIsPlaying(false);
+        pausedStartRef.current = null;
         eventDispatcher.dispatch('toast', {
           message: _('TTS not available for this page'),
           type: 'error',
@@ -1403,6 +1496,11 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
     return (await ttsControllerRef.current?.getLyrics()) ?? null;
   }, []);
 
+  const handleListDialogue = useCallback(
+    async (section: number) => (await ttsControllerRef.current?.listDialogue(section)) ?? null,
+    [],
+  );
+
   const handleGetLyricActiveIndex = useCallback(() => {
     return ttsControllerRef.current?.getCurrentLyricIndex() ?? -1;
   }, []);
@@ -1448,7 +1546,7 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
   // Playback callbacks
   const handleTogglePlay = useCallback(async () => {
     const ttsController = ttsControllerRef.current;
-    if (!ttsController) return;
+    if (!ttsController || toggleStart()) return;
 
     if (isPlaying) {
       setIsPlaying(false);
@@ -1572,7 +1670,7 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
   // eslint-disable-next-line react-hooks/exhaustive-deps
   // `resume`: read on with the new voice even though reading is stopped (a
   // voice preview stopped it).
-  const handleSetVoice = useCallback(
+  const applyVoice = useCallback(
     throttle(async (voice: string, lang: string, resume?: boolean) => {
       const ttsController = ttsControllerRef.current;
       if (ttsController) {
@@ -1597,6 +1695,12 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
     }, 3000),
     [],
   );
+
+  const handleSetVoice = (voice: string, lang: string, resume?: boolean) => {
+    // Counted now: the throttle may hold the change back for up to 3 s.
+    voicePickRef.current++;
+    applyVoice(voice, lang, resume);
+  };
 
   const handleGetVoices = async (
     lang: string,
@@ -1678,6 +1782,7 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
     handleGetPlaybackInfo,
     handleSupportsPlaybackInfo,
     handleGetLyrics,
+    handleListDialogue,
     handleGetLyricActiveIndex,
     handleGetLyricPage,
     handlePlayFromLyric,

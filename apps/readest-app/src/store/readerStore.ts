@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 
 import {
+  Book,
   BookContent,
   BookConfig,
   PageInfo,
@@ -20,16 +21,19 @@ import {
   openPseStreamBook,
   parsePseStreamFileName,
 } from '@/services/opds/pseStream';
-import type { FileSystem } from '@/types/system';
-import { isFeedBookUrl, parseFeedBookUrl } from '@/services/rss/feedBookUrl';
-import { openFeedBookDoc } from '@/services/rss/feedReader';
+import type { AppService } from '@/types/system';
+import type { SystemSettings } from '@/types/settings';
+import { isFeedBook, isFeedBookUrl, parseFeedBookUrl } from '@/services/rss/feedBookUrl';
+import { lacksArticle, openFeedBookDoc } from '@/services/rss/feedReader';
 import { computeBookNav, hydrateBookNav, isBookNavCacheCurrent, updateToc } from '@/services/nav';
 import {
   formatTitle,
+  getLocalBookFilename,
   getMetadataHash,
   getPrimaryLanguage,
   parseSeriesPosition,
 } from '@/utils/book';
+import { BOOK_SETTINGS, pickBookSettings } from '@/utils/bookSettings';
 import { getBaseFilename } from '@/utils/path';
 import { SUPPORTED_LANGNAMES } from '@/services/constants';
 import { useSettingsStore } from './settingsStore';
@@ -37,6 +41,7 @@ import { BookData, useBookDataStore } from './bookDataStore';
 import { useLibraryStore } from './libraryStore';
 import { clearBookProgress, getBookProgress, setBookProgress } from './readerProgressStore';
 import { uniqueId } from '@/utils/misc';
+import { isStillOnPage } from '@/utils/positionTime';
 import { getWidePages, type WidePagesOptions } from '@/utils/spread';
 
 export interface ViewState {
@@ -58,7 +63,6 @@ export interface ViewState {
   autoScrollEnabled: boolean;
   /* True while drawing mode is on for this view; session-only. */
   drawingEnabled: boolean;
-  syncing: boolean;
   gridInsets: Insets | null;
   /* True while the reader is showing a position requested by an external
      deep link (e.g. ?cfi=...) that the user hasn't yet confirmed by reading.
@@ -72,6 +76,33 @@ export interface ViewState {
     omitting settings that are not changed from global settings */
   viewSettings: ViewSettings | null;
 }
+
+// The fit and direction the book's series was last read in, for a volume that
+// opens for the first time.
+const getSeriesFit = async (book: Book, appService: AppService, settings: SystemSettings) => {
+  const series = book.metadata?.series?.trim();
+  if (!series) return undefined;
+  const volumes = useLibraryStore
+    .getState()
+    .library.filter(
+      (other) =>
+        other.hash !== book.hash &&
+        other.format === book.format &&
+        !other.deletedAt &&
+        other.progress &&
+        other.metadata?.series?.trim() === series,
+    )
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+  for (const volume of volumes) {
+    // Read on another device only, it has no settings here.
+    // One that can't be read doesn't keep this book from opening.
+    const config = await appService.loadBookConfig(volume, settings).catch(() => null);
+    if (!config?.location || !config.viewSettings) continue;
+    const { viewSettings } = config;
+    return { zoomMode: viewSettings.zoomMode, writingMode: viewSettings.writingMode };
+  }
+  return undefined;
+};
 
 interface ReaderStore {
   viewStates: { [key: string]: ViewState };
@@ -94,7 +125,6 @@ interface ReaderStore {
   setDrawingEnabled: (key: string, enabled: boolean) => void;
   setAutoScrollEnabled: (key: string, enabled: boolean) => void;
   setIsLoading: (key: string, loading: boolean) => void;
-  setIsSyncing: (key: string, syncing: boolean) => void;
   setProgress: (
     key: string,
     location: string,
@@ -105,9 +135,10 @@ interface ReaderStore {
     timeinfo: TimeInfo,
     range: Range,
     fraction: number,
+    atEnd?: boolean,
   ) => void;
   getProgress: (key: string) => BookProgress | null;
-  setView: (key: string, view: FoliateView) => void;
+  setView: (key: string, view: FoliateView | null) => void;
   getView: (key: string | null) => FoliateView | null;
   getViews: () => FoliateView[];
   getViewsById: (id: string) => FoliateView[];
@@ -132,12 +163,15 @@ interface ReaderStore {
   recreateViewer: (envConfig: EnvConfigType, key: string) => void;
 }
 
-/** Writes a primary view's settings to its book's config. False when the book isn't loaded. */
+/** Writes a view's settings to its book's config: a primary view's all, another's only what is
+ * about the book. False when the book isn't loaded. */
 function saveBookViewSettings(key: string, viewState: ViewState, viewSettings: ViewSettings) {
   const id = key.split('-')[0]!;
   const bookData = useBookDataStore.getState().booksData[id];
   if (!bookData) return false;
-  if (viewState.isPrimary) {
+  const saved = bookData.config?.viewSettings;
+  const { isPrimary } = viewState;
+  if (isPrimary || BOOK_SETTINGS.some((name) => saved?.[name] !== viewSettings[name])) {
     useBookDataStore.setState((state) => ({
       booksData: {
         ...state.booksData,
@@ -148,16 +182,31 @@ function saveBookViewSettings(key: string, viewState: ViewState, viewSettings: V
             updatedAt: Date.now(),
             // The sidebar tab is written to the book config only, so keep
             // it rather than the live copy's stale value (#6836).
-            viewSettings: {
-              ...viewSettings,
-              sideBarTab: bookData.config?.viewSettings?.sideBarTab ?? viewSettings.sideBarTab,
-            },
+            viewSettings: isPrimary
+              ? { ...viewSettings, sideBarTab: saved?.sideBarTab ?? viewSettings.sideBarTab }
+              : { ...saved, ...pickBookSettings(viewSettings) },
           },
         },
       },
     }));
   }
   return true;
+}
+
+/** Makes the page a view is at, and its settings, those of its book, once the pane
+ * that saved for it is closed, at `closedAt`. */
+function saveAsBook(key: string, viewState: ViewState, closedAt?: string) {
+  const { viewSettings, previewMode } = viewState;
+  if (viewSettings) saveBookViewSettings(key, viewState, viewSettings);
+  const at = getBookProgress(key);
+  // A previewed page isn't where the book was read.
+  if (!at || previewMode) return;
+  const { setConfig, booksData } = useBookDataStore.getState();
+  const bookData = booksData[key.split('-')[0]!];
+  // A synced position in a feed that the closed pane hadn't gone to yet stays.
+  if (bookData?.book && isFeedBook(bookData.book) && bookData.config?.location !== closedAt) return;
+  const { total } = bookData?.isFixedLayout ? at.section : at.pageinfo;
+  setConfig(key, { location: at.location, progress: [at.page, total] });
 }
 
 /** `state` with `patch` applied to `key`'s view state: unchanged (so no subscriber is notified)
@@ -210,18 +259,20 @@ export const useReaderStore = create<ReaderStore>((set, get) => ({
   clearViewState: (key: string) => {
     // Drop the per-book progress entry alongside the view state so the
     // standalone progress store doesn't leak across opens/closes.
+    const closedAt = getBookProgress(key)?.location;
     clearBookProgress(key);
-    set((state) => {
-      const viewStates = { ...state.viewStates };
-      delete viewStates[key];
-      return { viewStates };
-    });
+    const id = key.split('-')[0]!;
+    const { [key]: closed, ...viewStates } = get().viewStates;
+    // The first pane of a book saves for it, so another one left open takes over.
+    const next = closed?.isPrimary && Object.keys(viewStates).find((k) => k.split('-')[0] === id);
+    if (next) viewStates[next] = { ...viewStates[next]!, isPrimary: true };
+    set({ viewStates });
+    if (next) saveAsBook(next, viewStates[next]!, closedAt);
     // A streamed ABS ebook reads through a RemoteFile that authenticates with
     // a short-lived access token, so its cached BookDoc must not outlive the
     // last open view: the next open resolves the stream afresh against the
     // store's current token. Local books keep their cache for instant reopens.
-    const id = key.split('-')[0]!;
-    if (Object.keys(get().viewStates).some((k) => k.split('-')[0] === id)) return;
+    if (Object.keys(viewStates).some((k) => k.split('-')[0] === id)) return;
     const book = useLibraryStore.getState().getBookByHash(id);
     if (book && isAbsEbook(book)) useBookDataStore.getState().clearBookData(id);
   },
@@ -244,6 +295,8 @@ export const useReaderStore = create<ReaderStore>((set, get) => ({
   ) => {
     const booksData = useBookDataStore.getState().booksData;
     const bookData = booksData[id];
+    // Only the first pane of a book has its look saved with the book.
+    const ownLook = isPrimary ? null : get().viewStates[key]?.viewSettings;
     set((state) => ({
       viewStates: {
         ...state.viewStates,
@@ -259,7 +312,6 @@ export const useReaderStore = create<ReaderStore>((set, get) => ({
           ttsEnabled: false,
           autoScrollEnabled: false,
           drawingEnabled: false,
-          syncing: false,
           gridInsets: null,
           previewMode: false,
           viewSettings: null,
@@ -303,7 +355,10 @@ export const useReaderStore = create<ReaderStore>((set, get) => ({
         known: config.widePages,
         onFound: (ids) => useBookDataStore.getState().setConfig(id, { widePages: ids }),
       });
-      if (!bookDoc || (!isPseStream && !isFeed && !file) || reload) {
+      // A closed feed has gathered articles since; views of an open one share it.
+      const isFeedReopened =
+        isFeed && !Object.keys(get().viewStates).some((k) => k !== key && k.split('-')[0] === id);
+      if (!bookDoc || (!isPseStream && !isFeed && !file) || isFeedReopened || reload) {
         console.log('Loading book', key);
         if (isPseStream) {
           const data = parsePseStreamFileName(book.url!);
@@ -312,24 +367,32 @@ export const useReaderStore = create<ReaderStore>((set, get) => ({
           file = null;
         } else if (isFeed) {
           const { feedUrl } = parseFeedBookUrl(book.url!);
-          // AppService publicly exposes the readFile/writeFile/exists surface of FileSystem.
-          const fs = appService as unknown as FileSystem;
-          bookDoc = await openFeedBookDoc(fs, book.hash, feedUrl, book.title);
+          bookDoc = await openFeedBookDoc(appService, book.hash, feedUrl, book.title, {
+            reload,
+            location: (await configPromise).location,
+            quoteOf: (cfi) =>
+              useBookDataStore
+                .getState()
+                .getConfig(id)
+                ?.booknotes?.find((note) => note.cfi === cfi)?.text,
+          });
           file = null;
         } else {
           // An EPUB keeps what its first open parsed from its package and
           // navigation, restored on later opens instead of parsed again (not an
           // Audiobookshelf ebook, format ABS: the server can replace its file).
+          const opening: Promise<BookContent> = appService.loadBookContent(book);
           const loadSnapshot = async () => {
             if (book.format !== 'EPUB') return undefined;
-            fileStamp = await appService.getBookFileStamp(book);
+            const opened = appService.appPlatform === 'web' ? (await opening).file : undefined;
+            fileStamp = await appService.getBookFileStamp(book, opened);
             return fileStamp ? appService.loadBookCache(book, 'epub.json', fileStamp) : null;
           };
           // resolveNativeBookFilePath only reads `book` (it feeds the Rust
           // EPUB prefetch), so it can race the content load instead of
           // queueing behind it.
           const [content, nativeFilePath, epubSnapshot] = await Promise.all([
-            appService.loadBookContent(book) as Promise<BookContent>,
+            opening,
             appService.resolveNativeBookFilePath(book).catch((err: unknown) => {
               console.warn('resolveNativeBookFilePath failed', err);
               return null;
@@ -415,7 +478,15 @@ export const useReaderStore = create<ReaderStore>((set, get) => ({
       if (file && (!bookDoc.metadata.title || bookDoc.metadata.title === file.name)) {
         bookDoc.metadata.title = getBaseFilename(file.name);
       }
-      book.sourceTitle = formatTitle(bookDoc.metadata.title);
+      // The managed file is named after sourceTitle: keep one that still finds it.
+      const fileTitle = formatTitle(bookDoc.metadata.title);
+      if (
+        !book.sourceTitle ||
+        (book.sourceTitle !== fileTitle &&
+          !(await appService.exists(getLocalBookFilename(book), 'Books')))
+      ) {
+        book.sourceTitle = fileTitle;
+      }
       // Correct language codes mistakenly set with language names
       if (typeof bookDoc.metadata?.language === 'string') {
         if (bookDoc.metadata.language in SUPPORTED_LANGNAMES) {
@@ -431,8 +502,10 @@ export const useReaderStore = create<ReaderStore>((set, get) => ({
       if (bookDoc.metadata.belongsTo?.series) {
         const belongsTo = bookDoc.metadata.belongsTo.series;
         const series = Array.isArray(belongsTo) ? belongsTo[0] : belongsTo;
-        if (series) {
-          book.metadata.series = book.metadata.series ?? formatTitle(series.name);
+        const seriesName = series && formatTitle(series.name);
+        // The file's index and total don't apply once the book is in another series
+        if (series && (book.metadata.series ?? seriesName) === seriesName) {
+          book.metadata.series = seriesName;
           book.metadata.seriesIndex =
             book.metadata.seriesIndex ?? parseSeriesPosition(series.position);
           book.metadata.seriesTotal =
@@ -449,6 +522,17 @@ export const useReaderStore = create<ReaderStore>((set, get) => ({
 
       const isFixedLayout =
         bookDoc.rendition?.layout === 'pre-paginated' || FIXED_LAYOUT_FORMATS.has(book.format);
+      if (isFixedLayout && !config.location) {
+        Object.assign(config.viewSettings!, await getSeriesFit(book, appService, settings));
+      }
+      // Another pane of the book may have changed these while this one was loading: the config in
+      // memory has them. Before any pane is there it is the one the book was last closed with.
+      const inUse = Object.entries(get().viewStates).some(
+        ([k, state]) => k !== key && k.split('-')[0] === id && (reload || state.viewSettings),
+      );
+      const current = inUse && useBookDataStore.getState().booksData[id]?.config?.viewSettings;
+      const shared = current ? pickBookSettings(current) : null;
+      Object.assign(config.viewSettings!, shared);
       const newBookData: BookData = {
         id,
         book,
@@ -475,7 +559,8 @@ export const useReaderStore = create<ReaderStore>((set, get) => ({
             key,
             view: null,
             viewerKey: `${key}-${uniqueId()}`,
-            isPrimary,
+            // The first pane may have been closed while this one was loading.
+            isPrimary: isPrimary || !!state.viewStates[key]?.isPrimary,
             loading: false,
             inited: false,
             error: null,
@@ -483,10 +568,9 @@ export const useReaderStore = create<ReaderStore>((set, get) => ({
             ttsEnabled: false,
             autoScrollEnabled: false,
             drawingEnabled: false,
-            syncing: false,
             gridInsets: null,
             previewMode: false,
-            viewSettings: { ...globalViewSettings, ...configViewSettings },
+            viewSettings: { ...globalViewSettings, ...configViewSettings, ...ownLook, ...shared },
           },
         },
       }));
@@ -508,7 +592,6 @@ export const useReaderStore = create<ReaderStore>((set, get) => ({
             ttsEnabled: false,
             autoScrollEnabled: false,
             drawingEnabled: false,
-            syncing: false,
             gridInsets: null,
             previewMode: false,
             viewSettings: null,
@@ -523,15 +606,22 @@ export const useReaderStore = create<ReaderStore>((set, get) => ({
     if (!key) return;
     const viewState = get().viewStates[key];
     if (!viewState || !saveBookViewSettings(key, viewState, viewSettings)) return;
-    set((state) => ({
-      viewStates: {
-        ...state.viewStates,
-        [key]: {
-          ...state.viewStates[key]!,
-          viewSettings,
-        },
-      },
-    }));
+    const viewStates = { ...get().viewStates };
+    viewStates[key] = { ...viewStates[key]!, viewSettings };
+    // The book's other panes share what is about the book.
+    const id = key.split('-')[0];
+    const others = Object.keys(viewStates).filter((other) => {
+      const settings = other.split('-')[0] === id && viewStates[other]!.viewSettings;
+      return settings && BOOK_SETTINGS.some((name) => settings[name] !== viewSettings[name]);
+    });
+    for (const other of others) {
+      const settings = Object.assign(
+        viewStates[other]!.viewSettings!,
+        pickBookSettings(viewSettings),
+      );
+      viewStates[other] = { ...viewStates[other]!, viewSettings: settings };
+    }
+    set({ viewStates });
   },
   // Read Aloud's position moves on with every sentence, and nothing on screen
   // shows it. It goes into the view settings the reader holds and the book's
@@ -559,6 +649,7 @@ export const useReaderStore = create<ReaderStore>((set, get) => ({
     timeinfo: TimeInfo,
     range: Range,
     fraction: number,
+    atEnd?: boolean,
   ) => {
     const id = key.split('-')[0]!;
     const bookData = useBookDataStore.getState().booksData[id];
@@ -577,7 +668,13 @@ export const useReaderStore = create<ReaderStore>((set, get) => ({
       if (existingBook.readingStatus === 'unread') {
         newReadingStatus = undefined;
       }
-      if (progressPercentage >= 100 && existingBook.readingStatus !== 'finished') {
+      // A two-page spread is at its left page, so the last one can end a page
+      // short. Pages still being laid out can look like the end from anywhere.
+      const onLastSpread = !!atEnd && progress[0] >= progress[1] - 1;
+      if (
+        (progressPercentage >= 100 || onLastSpread) &&
+        existingBook.readingStatus !== 'finished'
+      ) {
         newReadingStatus = 'finished';
       }
       // foliate repeats a page turn's relocate once its scroll settles: an unchanged entry
@@ -594,6 +691,7 @@ export const useReaderStore = create<ReaderStore>((set, get) => ({
     // it. Skip the bookDataStore write entirely when not primary to spare
     // its subscribers a re-render.
     if (viewState.isPrimary) {
+      const shown = getBookProgress(key)?.location;
       useBookDataStore.setState((state) => {
         const existing = state.booksData[id];
         if (!existing) return state;
@@ -602,6 +700,19 @@ export const useReaderStore = create<ReaderStore>((set, get) => ({
           config?.location === location &&
           config.progress?.[0] === progress[0] &&
           config.progress?.[1] === progress[1]
+        )
+          return state;
+        // A synced position the view couldn't go to, in a feed article that isn't
+        // here, stays for the other devices until a page is turned.
+        const { book, bookDoc } = existing;
+        if (
+          config?.location &&
+          book &&
+          isFeedBook(book) &&
+          bookDoc &&
+          (shown
+            ? isStillOnPage(shown, location) && !isStillOnPage(config.location, location)
+            : lacksArticle(bookDoc, config.location))
         )
           return state;
         return {
@@ -656,9 +767,6 @@ export const useReaderStore = create<ReaderStore>((set, get) => ({
   setIsLoading: (key: string, loading: boolean) =>
     set((state) => (state.viewStates[key] ? withViewState(state, key, { loading }) : state)),
 
-  setIsSyncing: (key: string, syncing: boolean) =>
-    set((state) => withViewState(state, key, { syncing: syncing })),
-
   getGridInsets: (key: string) =>
     get().viewStates[key]?.gridInsets || { top: 0, right: 0, bottom: 0, left: 0 },
   setGridInsets: (key: string, insets: Insets | null) =>
@@ -671,7 +779,8 @@ export const useReaderStore = create<ReaderStore>((set, get) => ({
     set((state) => withViewState(state, key, { previewMode: previewMode })),
 
   recreateViewer: (envConfig: EnvConfigType, key: string) => {
-    if (!key || get().viewStates[key]?.key !== key) return;
+    const viewState = get().viewStates[key];
+    if (!key || viewState?.key !== key) return;
     const id = key.split('-')[0]!;
     // `initViewState` already mints a fresh `viewerKey` when the reload lands,
     // which is what remounts <FoliateViewer>. Minting a second one here
@@ -681,6 +790,6 @@ export const useReaderStore = create<ReaderStore>((set, get) => ({
     // transform chain twice. A twice-transformed stylesheet lost all its
     // font-family declarations, and the book fell back to the app font
     // (readest#5277).
-    void get().initViewState(envConfig, id, key, true, true);
+    void get().initViewState(envConfig, id, key, viewState.isPrimary, true);
   },
 }));

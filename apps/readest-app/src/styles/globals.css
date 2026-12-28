@@ -11,6 +11,9 @@
 
 @custom-variant eink (html[data-eink='true'] &);
 @custom-variant not-eink (html:not([data-eink='true']) &);
+/* An Android e-ink launch, while native loading dots show behind the page: see
+   utils/launchReady.ts. After `eink`, to win over it. */
+@custom-variant launching (html[data-launching] &);
 /* Theme names are `${color}-light` / `${color}-dark` (see themeStore
    applyDataTheme). Tailwind's built-in `dark:` follows prefers-color-scheme,
    which does not track the in-app theme, so branch on the attribute. */
@@ -338,6 +341,79 @@
 
   :root.edge-to-edge .full-height {
     height: 100vh !important;
+  }
+
+  /* Android's navigation buttons (#9231), set by useTheme. A page is laid out
+     beside them: `contain` makes the body the box of its fixed dialogs, sheets
+     and popups too. */
+  :root[data-navigation-bar='beside']:not([data-launching]) {
+    background: var(--navigation-bar-color);
+  }
+
+  :root[data-navigation-bar='beside'] body {
+    position: fixed;
+    inset: 0 var(--navigation-bar-right) var(--navigation-bar-bottom) var(--navigation-bar-left);
+    contain: layout;
+  }
+
+  :root[data-navigation-bar='beside'] :is(.full-height, .h-screen) {
+    height: calc(100vh - var(--navigation-bar-bottom)) !important;
+  }
+
+  /* Over the reader they get a solid strip, and its dialogs and viewers stay
+     clear of it. */
+  :root[data-navigation-bar='over'] body::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    border: 0 solid var(--navigation-bar-color);
+    border-width: 0 var(--navigation-bar-right) var(--navigation-bar-bottom)
+      var(--navigation-bar-left);
+    pointer-events: none;
+  }
+
+  :root[data-navigation-bar='over'] :is(.modal, .image-viewer, .table-viewer) {
+    inset: 0 var(--navigation-bar-right) var(--navigation-bar-bottom) var(--navigation-bar-left);
+    width: auto;
+    height: auto;
+  }
+
+  /* So do the side panels: the sidebar at the left, the notebook at the right,
+     swapped in an RTL UI. On a narrow screen they reach both sides. */
+  :root[data-navigation-bar='over'] :is(.sidebar-container, .notebook-container) {
+    padding-bottom: var(--navigation-bar-bottom);
+  }
+
+  :root[data-navigation-bar='over']:not([dir='rtl']) .sidebar-container,
+  :root[data-navigation-bar='over'][dir='rtl'] .notebook-container {
+    padding-left: var(--navigation-bar-left);
+  }
+
+  :root[data-navigation-bar='over']:not([dir='rtl']) .notebook-container,
+  :root[data-navigation-bar='over'][dir='rtl'] .sidebar-container {
+    padding-right: var(--navigation-bar-right);
+  }
+
+  @media (width < 640px) {
+    :root[data-navigation-bar='over'] :is(.sidebar-container, .notebook-container) {
+      padding-right: var(--navigation-bar-right);
+      padding-left: var(--navigation-bar-left);
+    }
+  }
+
+  /* What floats at the bottom of a book. Another book's toolbar can show the
+     buttons, so this follows them, not the book's own toolbar. */
+  :root[data-navigation-bar='over'] .clear-navigation-buttons {
+    margin: 0 var(--cell-navigation-bar-right, 0px) var(--cell-navigation-bar-bottom, 0px)
+      var(--cell-navigation-bar-left, 0px);
+  }
+
+  @media (width >= 640px) {
+    :root[data-navigation-bar='over'] .sm\:toast-end {
+      margin-right: var(--navigation-bar-right);
+      margin-left: var(--navigation-bar-left);
+    }
   }
 
   foliate-view {
@@ -802,6 +878,18 @@
     inset: -10px;
   }
 
+  /* A maximized window ends at the edge of the screen, where the pointer stops:
+     pushed up it stays on a button, and into the corner on close (#9902). The
+     tallest header has 20px above its buttons. Close also has to cover its
+     header's padding: 16px, unless the header sets another. */
+  .window-buttons[data-maximized] .window-button::before {
+    top: -20px;
+  }
+
+  .window-buttons[data-maximized] .window-button:last-child::before {
+    inset-inline-end: calc(-1 * var(--window-edge-gap, 16px));
+  }
+
   input[type='range'].slider-input {
     -webkit-appearance: none;
     appearance: none;
@@ -1048,6 +1136,11 @@
     background-color: var(--color-base-100) !important;
   }
 
+  [data-eink='true'] .on-screen-keyboard [data-pressed] {
+    background-color: var(--color-base-content) !important;
+    color: var(--color-base-100) !important;
+  }
+
   /* daisyUI paints the `.progress` track as `color-mix(in oklab, currentColor
      20%, transparent)`, and the build ships `background-color: currentColor`
      ahead of it as the fallback for engines without color-mix() (Chromium < 111;
@@ -1149,6 +1242,12 @@
   [data-eink='true'] .menu-container {
     background-color: var(--color-base-100) !important;
     border: 1px solid var(--color-base-content) !important;
+  }
+
+  /* Its own rule: an engine without the in-page picker drops all of it. */
+  [data-eink='true'] .select::picker(select) {
+    border: 1px solid var(--color-base-content) !important;
+    box-shadow: none !important;
   }
 
   [data-eink='true'] hr {

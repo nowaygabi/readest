@@ -29,7 +29,9 @@ import {
 import type { BookNav } from '@/services/nav';
 import { partialMD5, partialMD5FromBytes, md5 } from '@/utils/md5';
 import { getAppVersion } from '@/utils/version';
+import { parseComicFilename } from '@/utils/comicFilename';
 import { getBaseFilename, getFilename, stripDuplicateMarker } from '@/utils/path';
+import { folderPages, moveComicBookmarks } from '@/utils/comicFolder';
 import { BookDoc, DocumentLoader } from '@/libs/document';
 import { hasEmbeddedNarration } from '@/services/tts/mediaOverlay';
 import { getAudiobookDirectory, isAudiobookFilePath } from '@/services/audiobook/storage';
@@ -37,6 +39,7 @@ import { isAudiobook } from '@/utils/audiobook';
 import { tryNativeParseEpub } from '@/utils/tauriEpubBridge';
 import { tryNativeParseMobi } from '@/utils/tauriMobiBridge';
 import { tryNativeParsePdf } from '@/utils/tauriPdfBridge';
+import { mergeOPDSMetadata } from './opds/metadata';
 import { isPseStreamFileName, openPseStreamBook, parsePseStreamFileName } from './opds/pseStream';
 import {
   DEFAULT_BOOK_SEARCH_CONFIG,
@@ -45,11 +48,15 @@ import {
 } from './constants';
 import { isContentURI, isValidURL, makeSafeFilename } from '@/utils/misc';
 import { deserializeConfig, serializeConfig, serializeRawConfig } from '@/utils/serializer';
+import { hasUnreadInk, storeInk, withStoredInk } from '@/services/handwriting/inkFile';
+import { mergeInkNotes } from '@/services/handwriting/inkMerge';
 import { ClosableFile, readAndClose } from '@/utils/file';
 import { TxtToEpubConverter } from '@/utils/txt';
 import { svg2png } from '@/utils/svg';
 import { normalizeMetadataIsbn } from '@/utils/isbn';
+import { getSourceMetadata, keepMetadataEdits } from '@/utils/metadataEdits';
 import { BookFileNotFoundError } from './errors';
+import { openM4bDocument } from './audiobook/m4bDocument';
 import { fetch as tauriFetch } from '@tauri-apps/plugin-http';
 import {
   isBookFileContentSource,
@@ -61,12 +68,14 @@ import {
  * Formats whose metaHash is salted with the import filename, because their
  * metadata often doesn't tell files apart: PDF boilerplate like "PowerPoint
  * Presentation" (issue #5411), and HTML chapters a web-novel downloader saves
- * one per file under the book's title and author (issue #7313). A library row
- * no longer knows its import filename, so the salted hash is never recomputed.
+ * one per file under the book's title and author (issue #7313), and the parts
+ * of an M4B audiobook, which share its album and artist tags (#9153). A library
+ * row no longer knows its import filename, so the salted hash is never
+ * recomputed.
  * Keep in sync with FILENAME_SALTED in readest.koplugin/readest_syncconfig.lua.
  */
 function isFilenameSalted(format: Book['format']) {
-  return format === 'PDF' || format === 'HTML';
+  return format === 'PDF' || format === 'HTML' || format === 'M4B';
 }
 
 /**
@@ -85,11 +94,20 @@ function hasVolatileIdentifiers(format: Book['format']) {
 
 /**
  * Import-time fallback key for a book already in the library, or undefined when
- * its `metaHash` is already stable across re-exports (issue #5959).
+ * its `metaHash` is already stable across re-exports (issue #5959). Like the
+ * key of the file being imported, it comes from the book's file, not from the
+ * title or author a catalog or the user gave it.
  */
 function getStableBookHash(book: Book) {
-  if (!hasVolatileIdentifiers(book.format) || !book.metadata) return undefined;
-  return getStableMetadataHash(book.metadata);
+  const { metadata, sourceTitle } = book;
+  if (!hasVolatileIdentifiers(book.format) || !metadata) return undefined;
+  if (metadata.stableHash) return metadata.stableHash;
+  const source = getSourceMetadata(metadata);
+  // An edit older than `original` left the file's title only in `sourceTitle`.
+  // That can also be a title the file had before Refresh Metadata, so it is
+  // used only when it gives the file's metaHash.
+  const file = { ...source, title: sourceTitle ?? '' };
+  return getStableMetadataHash(getMetadataHash(file) === book.metaHash ? file : source);
 }
 
 export function buildBookLookupIndex(books: Book[], osPlatform?: OsPlatform): BookLookupIndex {
@@ -209,6 +227,23 @@ export function getWatchedFolderExtensions(
 ): string[] {
   const recorded = formatsByFolder?.[folder];
   return recorded?.length ? recorded : SUPPORTED_BOOK_EXTS.filter((ext) => ext !== 'rbooks');
+}
+
+/** The Import-from-Folder dialog's default "File size larger than" threshold. */
+const DEFAULT_WATCHED_FOLDER_MIN_SIZE_KB = 20;
+
+/**
+ * The size below which a watched folder's auto-import scans skip a file: the
+ * threshold chosen in the Import-from-Folder dialog when the folder was
+ * watched, or the dialog's default for a folder watched before those were
+ * recorded. `folder` is the path exactly as stored in
+ * `settings.autoImportFolders`.
+ */
+export function getWatchedFolderMinSizeBytes(
+  folder: string,
+  minSizesByFolder: Record<string, number> | undefined,
+): number {
+  return (minSizesByFolder?.[folder] ?? DEFAULT_WATCHED_FOLDER_MIN_SIZE_KB) * 1024;
 }
 
 /**
@@ -469,15 +504,16 @@ export async function mergeBooks(
   const allCandidates = [book, ...duplicates];
   const configs: Array<{ book: Book; config: Partial<BookConfig> }> = [];
   for (const candidate of allCandidates) {
-    const configPath = getConfigFilename(candidate);
-    if (await fs.exists(configPath, 'Books')) {
-      try {
-        const str = (await fs.readFile(configPath, 'Books', 'text')) as string;
-        configs.push({ book: candidate, config: JSON.parse(str) });
-      } catch {
-        /* ignore corrupt configs */
-      }
+    const str = await readBookConfig(fs, candidate);
+    let stored: Partial<BookConfig> | undefined;
+    try {
+      if (str !== null) stored = JSON.parse(str);
+    } catch {
+      /* ignore corrupt configs */
     }
+    // Its drawings have a file of their own, which can be there without a config.
+    const config = await withStoredInk(fs, candidate, stored ?? {});
+    if (stored || config.booknotes) configs.push({ book: candidate, config });
   }
 
   let mergedConfigData: string | undefined;
@@ -494,7 +530,9 @@ export async function mergeBooks(
     for (const { config } of configs) {
       for (const note of config.booknotes ?? []) {
         const existing = noteMap.get(note.id);
-        if (!existing || (note.updatedAt || 0) > (existing.updatedAt || 0)) {
+        if (existing && note.type === 'ink') {
+          noteMap.set(note.id, mergeInkNotes(existing, note));
+        } else if (!existing || (note.updatedAt || 0) > (existing.updatedAt || 0)) {
           noteMap.set(note.id, note);
         }
       }
@@ -544,6 +582,46 @@ export interface ImportBookInternalOptions extends ImportBookOptions {
 // the first's copy, still partway, for a file an interrupted import left short.
 const bookFilesBeingWritten = new Set<string>();
 
+// The latest import of each book, until it is done.
+const bookImports = new Map<string, Promise<void>>();
+
+/**
+ * Wait until no other import of the same book is running. An import looks the
+ * book up first and saves its row, files and config last, so a second one
+ * would miss the row or take the config before it is there. Call the returned
+ * function to let the next import go.
+ */
+async function waitForBookImport(key: string): Promise<() => void> {
+  const previous = bookImports.get(key);
+  let finish!: () => void;
+  const current = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  bookImports.set(key, current);
+  await previous;
+  return () => {
+    if (bookImports.get(key) === current) bookImports.delete(key);
+    finish();
+  };
+}
+
+/** Fill in the series the file names, or else the one in a comic's file name (#9239). */
+function setSeriesFromFile(book: Book, currentFilename?: string) {
+  const metadata = book.metadata;
+  if (!metadata) return;
+  const filename = book.originalFilename ?? currentFilename;
+  if (book.format === 'CBZ' && filename && !metadata.belongsTo?.series) {
+    const series = parseComicFilename(filename);
+    if (series) metadata.belongsTo = { ...metadata.belongsTo, series };
+  }
+  const belongsTo = metadata.belongsTo?.series;
+  const series = Array.isArray(belongsTo) ? belongsTo[0] : belongsTo;
+  if (!series) return;
+  metadata.series = formatTitle(series.name);
+  metadata.seriesIndex = parseSeriesPosition(series.position);
+  if (series.total) metadata.seriesTotal = parseInt(series.total, 10);
+}
+
 /**
  * Import a book file (path, remote URL, content URI or in-memory File) into
  * the library, deduplicating against existing entries.
@@ -582,6 +660,8 @@ export async function importBook(
     transient = false,
     inPlace = false,
     lookupIndex,
+    retired,
+    booknotes,
     osPlatform,
   } = options;
   // In-place is only meaningful for formats the reader can parse natively.
@@ -597,6 +677,8 @@ export async function importBook(
   // the opened RemoteFile/NativeFile so we can close it right after convert
   // (and still in outer `finally` for non-TXT ClosableFile paths).
   let openedSource: ClosableFile | undefined;
+  // Outlives `openedSource`, which a conversion clears once it has read the file.
+  let pickedCopy: ClosableFile | undefined;
   let rollbackBook: Book | undefined;
   let rollbackSnapshot: Book | undefined;
   // Set on a metaHash re-key: a deletedAt row carrying the hash the row is
@@ -604,6 +686,7 @@ export async function importBook(
   // past the rollback point below, so the deletion carries the commit's clock
   // — a peer touching the book mid-import must still lose LWW to it.
   let retiredTombstone: Book | undefined;
+  let finishBookImport: (() => void) | undefined;
   const rememberBookState = (book: Book) => {
     if (rollbackBook) return;
     rollbackBook = book;
@@ -637,6 +720,7 @@ export async function importBook(
         const maybeClosable = fileobj as ClosableFile;
         if (typeof maybeClosable.close === 'function') {
           openedSource = maybeClosable;
+          pickedCopy = maybeClosable;
         }
         if (/\.txt$/i.test(filename)) {
           const txt2epub = new TxtToEpubConverter();
@@ -747,6 +831,9 @@ export async function importBook(
         if (nativeBookDoc && nativeFormat) {
           loadedBook = nativeBookDoc;
           format = nativeFormat;
+        } else if (/\.m4b$/i.test(filename)) {
+          loadedBook = await openM4bDocument(fileobj);
+          format = 'M4B';
         } else {
           ({ book: loadedBook, format } = await new DocumentLoader(fileobj).open());
         }
@@ -764,19 +851,21 @@ export async function importBook(
     }
 
     const hash = isPseStream ? md5(file as string) : (nativeHash ?? (await partialMD5(fileobj!)));
+    const fileMetaHash = getMetadataHash(
+      loadedBook.metadata,
+      isFilenameSalted(format) ? getBaseFilename(filename) : undefined,
+    );
+    const stableHash = hasVolatileIdentifiers(format)
+      ? getStableMetadataHash(loadedBook.metadata)
+      : undefined;
+    if (!transient) {
+      finishBookImport = await waitForBookImport(`${stableHash ?? fileMetaHash}:${format}`);
+    }
     let existingBook = lookupIndex
       ? lookupIndex.byHash.get(hash)
       : books.find((b) => b.hash === hash);
     const metaHash =
-      isFilenameSalted(format) && existingBook?.metaHash
-        ? existingBook.metaHash
-        : getMetadataHash(
-            loadedBook.metadata,
-            isFilenameSalted(format) ? getBaseFilename(filename) : undefined,
-          );
-    const stableHash = hasVolatileIdentifiers(format)
-      ? getStableMetadataHash(loadedBook.metadata)
-      : undefined;
+      isFilenameSalted(format) && existingBook?.metaHash ? existingBook.metaHash : fileMetaHash;
     let metaHashMatch = false;
     let oldBookDir: string | undefined;
     if (existingBook) {
@@ -849,6 +938,8 @@ export async function importBook(
       // property of the file, so it is re-derived on every (re)import rather
       // than synced as user data.
       hasNarration: (await hasEmbeddedNarration(loadedBook)) || undefined,
+      // The library card shows an audiobook's length, not pages (#9153).
+      ...(format === 'M4B' ? { duration: loadedBook.media?.duration } : {}),
       pageCount: getBookDocPageCount(loadedBook, format),
       metadata: loadedBook.metadata,
       createdAt: existingBook ? existingBook.createdAt : Date.now(),
@@ -857,15 +948,19 @@ export async function importBook(
       downloadedAt: Date.now(),
       updatedAt: Date.now(),
     };
-    // update series info from metadata
-    if (book.metadata?.belongsTo?.series) {
-      const belongsTo = book.metadata.belongsTo.series;
-      const series = Array.isArray(belongsTo) ? belongsTo[0] : belongsTo;
-      if (series) {
-        book.metadata.series = formatTitle(series.name);
-        book.metadata.seriesIndex = parseSeriesPosition(series.position);
-        if (series.total) book.metadata.seriesTotal = parseInt(series.total, 10);
-      }
+    setSeriesFromFile(book, originalFilename);
+    const comicPages = fileobj && folderPages.get(fileobj);
+    if (comicPages && existingBook) {
+      // Reconnecting changes the pages, not what Book Details says.
+      const { title, sourceTitle, author, primaryLanguage, metadata } = existingBook;
+      Object.assign(book, { title, sourceTitle, author, primaryLanguage, metadata });
+    } else if (metaHashMatch && existingBook?.metadata?.original) {
+      // A newer version of the file updates only what the user didn't edit.
+      const metadata = keepMetadataEdits(existingBook.metadata, book.metadata!);
+      book.metadata = metadata;
+      book.primaryLanguage = getPrimaryLanguage(metadata.language);
+      if (format !== 'PDF') book.title = formatTitle(metadata.title);
+      book.author = formatAuthors(metadata.author, book.primaryLanguage);
     }
     // update book metadata when reimporting the same book
     if (existingBook && metaHashMatch) {
@@ -906,6 +1001,7 @@ export async function importBook(
       existingBook.primaryLanguage = book.primaryLanguage;
       existingBook.metadata = book.metadata;
       existingBook.pageCount = book.pageCount;
+      if (book.duration) existingBook.duration = book.duration;
       existingBook.uploadedAt = null;
       existingBook.downloadedAt = Date.now();
     } else if (existingBook) {
@@ -921,6 +1017,7 @@ export async function importBook(
       existingBook.primaryLanguage = book.primaryLanguage;
       existingBook.metadata = book.metadata;
       existingBook.pageCount = book.pageCount;
+      if (book.duration) existingBook.duration = book.duration;
       existingBook.metadataUpdatedAt = existingBook.updatedAt;
       existingBook.downloadedAt = Date.now();
     }
@@ -1022,6 +1119,10 @@ export async function importBook(
       audiobookSourceHash?: string,
     ): Promise<Partial<BookConfig>> => {
       const config: Partial<BookConfig> = JSON.parse(configData);
+      if (comicPages && loadedBook) {
+        moveComicBookmarks(config, comicPages, loadedBook.sections.length);
+        if (existingBook && config.progress) existingBook.progress = config.progress;
+      }
       config.bookHash = hash;
       config.metaHash = metaHash;
       // The notes now belong to a new hash: push them all again, or peers that
@@ -1050,7 +1151,14 @@ export async function importBook(
       // (issue #5716). Same hash means the same bytes, so an existing config
       // always belongs to this book.
       if (!(await fs.exists(getConfigFilename(book), 'Books'))) {
-        await saveBookConfigFn(book, INIT_BOOK_CONFIG);
+        // Notes it starts with are older than the last sync, but new to this
+        // book: push them all.
+        await saveBookConfigFn(
+          book,
+          booknotes?.length
+            ? { ...INIT_BOOK_CONFIG, lastSyncedAtNotes: 0, booknotes }
+            : INIT_BOOK_CONFIG,
+        );
       }
       // Concurrent imports of identical bytes (the folder-import pool) both
       // read `byHash` right after hashing but only write it here, after the
@@ -1078,9 +1186,16 @@ export async function importBook(
         await fs.writeFile(getConfigFilename(book), 'Books', serializeRawConfig(config));
       } else {
         const oldConfigPath = `${oldBookDir}/config.json`;
-        if (await fs.exists(oldConfigPath, 'Books')) {
-          const configData = (await fs.readFile(oldConfigPath, 'Books', 'text')) as string;
-          const config = await prepareConfig(configData, oldBookDir);
+        const configData = (await fs.exists(oldConfigPath, 'Books'))
+          ? ((await fs.readFile(oldConfigPath, 'Books', 'text')) as string)
+          : undefined;
+        const oldConfig = await withStoredInk(
+          fs,
+          { hash: oldBookDir },
+          JSON.parse(configData ?? '{}') as Partial<BookConfig>,
+        );
+        if (configData || oldConfig.booknotes) {
+          const config = await prepareConfig(JSON.stringify(oldConfig), oldBookDir);
           await fs.writeFile(getConfigFilename(book), 'Books', serializeRawConfig(config));
         } else {
           await saveBookConfigFn(book, INIT_BOOK_CONFIG);
@@ -1102,6 +1217,7 @@ export async function importBook(
       retiredTombstone.deletedAt = now;
       retiredTombstone.updatedAt = now;
       books.push(retiredTombstone);
+      retired?.push(retiredTombstone);
       // Resolve the retired hash to the tombstone for the rest of the session
       // (library/page.tsx reuses one index across a batch): a later import of
       // that hash must un-delete the tombstone and merge the re-keyed row in.
@@ -1117,6 +1233,7 @@ export async function importBook(
     for (const duplicate of mergeResult?.duplicates ?? []) {
       // Stamp updatedAt too, or the retirement loses row-level LWW at peers.
       duplicate.deletedAt = duplicate.updatedAt = Date.now();
+      retired?.push(duplicate);
       cleanupDirectories.add(getDir(duplicate));
     }
     if (metaHashMatch && oldBookDir && oldBookDir !== getDir(book)) {
@@ -1124,6 +1241,8 @@ export async function importBook(
     }
     cleanupDirectories.delete(getDir(book));
     for (const directory of cleanupDirectories) {
+      // Drawings nothing could be made of didn't come along: this is the only copy.
+      if (hasUnreadInk(fs, { hash: directory })) continue;
       try {
         if (await fs.exists(directory, 'Books')) {
           await fs.removeDir(directory, 'Books', true);
@@ -1209,6 +1328,13 @@ export async function importBook(
         await openedSource.close();
       } catch {}
     }
+    // A picked book can still read its cover after the library copy. Only
+    // release a temporary copy we opened for this import.
+    if (typeof file === 'string' && saveBook && !transient && !inPlace) {
+      await pickedCopy?.discardTemporaryCopy?.().catch(console.warn);
+    }
+    // As a new task, so the caller first gets to set the book's folder and tags.
+    if (finishBookImport) setTimeout(finishBookImport);
   }
 }
 
@@ -1278,6 +1404,21 @@ export async function resolveNativeBookFilePath(
   }
 }
 
+/**
+ * A book's saved config, or null when it has none. One that is there but can't
+ * be read throws: taken for none, the next save would replace the book's notes
+ * and position.
+ */
+async function readBookConfig(fs: FileSystem, book: Book): Promise<string | null> {
+  const path = getConfigFilename(book);
+  try {
+    return (await fs.readFile(path, 'Books', 'text')) as string;
+  } catch (error) {
+    if (await fs.exists(path, 'Books')) throw error;
+    return null;
+  }
+}
+
 export async function loadBookConfig(
   fs: FileSystem,
   book: Book,
@@ -1287,15 +1428,14 @@ export async function loadBookConfig(
     ...settings.globalViewSettings,
     ...(FIXED_LAYOUT_FORMATS.has(book.format) ? DEFAULT_FIXED_LAYOUT_VIEW_SETTINGS : {}),
   };
+  const str = (await readBookConfig(fs, book)) ?? '{}';
+  let config: BookConfig;
   try {
-    let str = '{}';
-    if (await fs.exists(getConfigFilename(book), 'Books')) {
-      str = (await fs.readFile(getConfigFilename(book), 'Books', 'text')) as string;
-    }
-    return deserializeConfig(str, globalViewSettings, DEFAULT_BOOK_SEARCH_CONFIG);
+    config = deserializeConfig(str, globalViewSettings, DEFAULT_BOOK_SEARCH_CONFIG);
   } catch {
-    return deserializeConfig('{}', globalViewSettings, DEFAULT_BOOK_SEARCH_CONFIG);
+    config = deserializeConfig('{}', globalViewSettings, DEFAULT_BOOK_SEARCH_CONFIG);
   }
+  return withStoredInk(fs, book, config);
 }
 
 export async function saveBookConfig(
@@ -1304,6 +1444,7 @@ export async function saveBookConfig(
   config: BookConfig,
   settings?: SystemSettings,
 ): Promise<void> {
+  config = await storeInk(fs, book, config);
   let serializedConfig: string;
   if (settings) {
     const globalViewSettings = {
@@ -1322,7 +1463,6 @@ export async function saveBookConfig(
 export async function loadBookNav(fs: FileSystem, book: Book): Promise<BookNav | null> {
   try {
     const path = getBookNavFilename(book);
-    if (!(await fs.exists(path, 'Books'))) return null;
     const str = (await fs.readFile(path, 'Books', 'text')) as string;
     const parsed = JSON.parse(str) as BookNav;
     if (!parsed || typeof parsed.version !== 'number') return null;
@@ -1342,12 +1482,20 @@ const getBookCachePath = (book: Book, name: string) => `book-cache/${book.hash}/
 /**
  * Tells the file the book opens from what it was before an edit: a book read in place keeps its
  * hash when its file changes. Null when there is no file to tell, or no telling it.
+ * The web has no mtime, and stats of a book in IndexedDB read it whole (#9663): pass the file
+ * it `opened` there.
  */
-export async function getBookFileStamp(fs: FileSystem, book: Book): Promise<string | null> {
+export async function getBookFileStamp(
+  fs: FileSystem,
+  book: Book,
+  opened?: File,
+): Promise<string | null> {
   try {
     const source = await resolveBookContentSource(fs, book);
     if (source.kind !== 'managed' && source.kind !== 'external') return null;
-    const { size, mtime } = await fs.stats(source.path, source.base);
+    const { size, mtime } = opened
+      ? { size: opened.size, mtime: null }
+      : await fs.stats(source.path, source.base);
     return `${size}-${mtime?.getTime() ?? 0}`;
   } catch {
     return null;
@@ -1435,7 +1583,7 @@ export async function fetchBookDetails(
   const { file } = await loadBookContent(fs, book);
   let bookDoc: BookDoc | undefined;
   try {
-    bookDoc = (await new DocumentLoader(file).open()).book;
+    bookDoc = await openBookDoc(file, book.format);
     return bookDoc.metadata;
   } finally {
     try {
@@ -1446,6 +1594,11 @@ export async function fetchBookDetails(
       await f.close();
     }
   }
+}
+
+/** A book's file read as a document. An M4B has a reader of its own (#9153). */
+async function openBookDoc(file: File, format: BookFormat): Promise<BookDoc> {
+  return format === 'M4B' ? openM4bDocument(file) : (await new DocumentLoader(file).open()).book;
 }
 
 /** The cover embedded in a book, with an SVG cover converted to PNG. */
@@ -1468,7 +1621,7 @@ export async function extractBookCover(fs: FileSystem, book: Book): Promise<Blob
   const { file } = await loadBookContent(fs, book);
   let bookDoc: BookDoc | undefined;
   try {
-    ({ book: bookDoc } = await new DocumentLoader(file).open());
+    bookDoc = await openBookDoc(file, book.format);
     return bookDoc ? await getBookDocCover(bookDoc) : null;
   } finally {
     try {
@@ -1482,42 +1635,50 @@ export async function extractBookCover(fs: FileSystem, book: Book): Promise<Blob
 }
 
 /**
- * Refresh metadata for a single book by re-opening and re-parsing its file.
+ * Refresh metadata for a single book by re-opening and re-parsing its file, and
+ * merging what its OPDS catalog said at the download over it.
  * Updates series info, language, page count, and other metadata fields without modifying
- * user-edited titles or reading progress.
+ * the fields edited in Book Details or reading progress.
  * Returns true if the metadata was successfully refreshed.
  */
 export async function refreshBookMetadata(fs: FileSystem, book: Book): Promise<boolean> {
   const { file } = await loadBookContent(fs, book);
   let bookDoc: BookDoc | undefined;
   try {
-    ({ book: bookDoc } = await new DocumentLoader(file).open());
+    bookDoc = await openBookDoc(file, book.format);
     if (!bookDoc) return false;
 
-    const kosyncFilename = book.metadata?.kosyncFilename;
-    book.metadata = { ...bookDoc.metadata, ...(kosyncFilename && { kosyncFilename }) };
+    const title = formatTitle(bookDoc.metadata.title);
+    const filename = book.originalFilename ?? file.name;
+    if (!title?.trim() || title === filename || title === file.name) {
+      bookDoc.metadata.title = getBaseFilename(filename);
+    }
+    const previous = book.metadata;
+    const { kosyncFilename, opds } = previous ?? {};
+    // Book Details saves the metadata alone, without the new metaHash.
+    const stableHash = getStableMetadataHash(bookDoc.metadata);
+    book.metadata = {
+      ...bookDoc.metadata,
+      ...(kosyncFilename && { kosyncFilename }),
+      ...(stableHash && { stableHash }),
+    };
+    normalizeMetadataIsbn(book.metadata);
     // A filename-salted metaHash can't be reproduced after import (the
     // original filename is lost), so keep the value stamped at import time.
     if (!isFilenameSalted(book.format) || !book.metaHash) {
       book.metaHash = getMetadataHash(bookDoc.metadata);
     }
-    const primaryLanguage = getPrimaryLanguage(bookDoc.metadata.language);
+    setSeriesFromFile(book, file.name);
+    // A catalog's values win over the file's, as they did at the download.
+    if (opds) book.metadata = mergeOPDSMetadata(book.metadata, opds);
+    if (previous) book.metadata = keepMetadataEdits(previous, book.metadata);
+
+    const primaryLanguage = getPrimaryLanguage(book.metadata.language);
     if (primaryLanguage) {
       book.primaryLanguage = primaryLanguage;
     }
     // Books imported before #6662 have no import-time page count; fill it in.
     book.pageCount = getBookDocPageCount(bookDoc, book.format);
-
-    // Update series info from metadata
-    if (book.metadata?.belongsTo?.series) {
-      const belongsTo = book.metadata.belongsTo.series;
-      const series = Array.isArray(belongsTo) ? belongsTo[0] : belongsTo;
-      if (series) {
-        book.metadata.series = formatTitle(series.name);
-        book.metadata.seriesIndex = parseSeriesPosition(series.position);
-        if (series.total) book.metadata.seriesTotal = parseInt(series.total, 10);
-      }
-    }
 
     return true;
   } finally {

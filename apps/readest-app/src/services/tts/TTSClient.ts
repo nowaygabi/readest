@@ -72,15 +72,16 @@ export interface TTSClient {
   // clients with a persistent cache to drive section-pack compaction.
   registerSectionManifest?(section: number, marks: SectionMark[]): void | Promise<void>;
   // Cached per-ordinal audio durations (seconds) for a section under the
-  // current voice; empty when the client has no persistent cache.
-  getSectionDurations?(section: number): Promise<Map<number, number>>;
+  // current voice or one of `roleVoices`; empty when the client has no
+  // persistent cache.
+  getSectionDurations?(section: number, roleVoices: string[]): Promise<Map<number, number>>;
   getVoiceId(): string;
   getSpeakingLang(): string;
   // Playback position within the currently audible sentence, in trimmed media
   // seconds at rate 1.0, clamped to [0, sentenceDuration]. Only meaningful
   // when capabilities.mediaClock is true; the section timeline treats absence
   // as sentence-granularity positions.
-  getChunkPosition?(): number | null;
+  getChunkPosition?(markName?: string): number | null;
   // How far through the chunk now sounding, 0..1. Reported as a single value
   // rather than position/duration so it cannot skew between two calls, and so a
   // playback rate change cannot be applied to one but not the other.

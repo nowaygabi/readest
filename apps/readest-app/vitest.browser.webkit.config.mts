@@ -8,6 +8,10 @@ import base from './vitest.browser.config.mts';
 // in CI when that rule regresses; in Chromium alone it passes either way.
 export default defineConfig({
   ...base,
+  // Vite prebundles only what the tests listed here import. In a cache shared
+  // with Chromium, the next Chromium run would find packages missing, and
+  // reload the page in the middle of a test.
+  cacheDir: 'node_modules/.vite/browser-webkit',
   test: {
     ...base.test,
     include: [
@@ -32,6 +36,10 @@ export default defineConfig({
       'src/__tests__/document/paginator-paginated.browser.test.ts',
       // WebKit starts a word selection before a line's wrapped <br>
       'src/__tests__/document/pdf-line-start-word.browser.test.ts',
+      // WebKit gives the space that ends a wrapped word a box of its own
+      'src/__tests__/document/pdf-word-positions.browser.test.ts',
+      // WebKit says it anchors the scrolled strip, and doesn't
+      'src/__tests__/document/paginator-scrolled-strip-position.browser.test.ts',
       // WebKit can scroll for focus after the next frame (#8972)
       'src/__tests__/document/paginator-focus.browser.test.ts',
     ],

@@ -1,9 +1,11 @@
+// @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { SystemSettings } from '@/types/settings';
 import type { FileSystem } from '@/types/system';
 import { DEFAULT_SYSTEM_SETTINGS } from '@/services/constants';
 import { getDefaultViewSettings } from '@/services/settingsService';
+import { DEFAULT_ANNOTATION_TOOLBAR_ITEMS } from '@/utils/annotationToolbar';
 import { useSettingsStore } from '@/store/settingsStore';
 import ControlPanel from '@/components/settings/ControlPanel';
 
@@ -62,12 +64,12 @@ vi.mock('@/services/environment', () => ({
 vi.mock('@/utils/share', () => ({ canShareText: () => true }));
 vi.mock('@/utils/telemetry', () => ({ optInTelemetry: vi.fn(), optOutTelemetry: vi.fn() }));
 vi.mock('@/components/settings/PageTurnerSettings', () => ({ default: () => null }));
-vi.mock('@/utils/style', () => ({ getStyles: () => '' }));
+vi.mock('@/utils/style', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/utils/style')>()),
+  getStyles: () => '',
+}));
 vi.mock('@/app/reader/hooks/useCapturedTurn', () => ({ applyPageTurnAttributes: vi.fn() }));
 
-// Label queries: a file's first role query takes about 0.7 s (jsdom's first
-// getComputedStyle, then compiling the implicit-role selectors), enough for
-// the first test to time out on a busy machine. Later ones take ~25 ms.
 const autoCheckSwitch = () =>
   screen.getByLabelText<HTMLInputElement>(/^Check Updates on Start/, { selector: 'input' });
 const nightlySwitch = () =>
@@ -152,6 +154,30 @@ describe('Behavior update settings reset', () => {
     await act(async () => registerReset.mock.calls[0]![0]());
 
     expect(savedSettings()).toMatchObject({ autoCheckUpdates: false, updateChannel: 'nightly' });
+  });
+});
+
+describe('Behavior selection toolbar reset', () => {
+  it('restores the default toolbar and empties its More drawer', async () => {
+    useSettingsStore.setState({
+      settings: {
+        ...useSettingsStore.getState().settings,
+        globalViewSettings: {
+          ...defaultViewSettings,
+          annotationToolbarItems: ['copy'],
+          annotationToolbarMoreItems: ['highlight', 'xray'],
+        },
+      },
+    });
+    const registerReset = vi.fn<(reset: () => void) => void>();
+    render(<ControlPanel bookKey='' onRegisterReset={registerReset} />);
+
+    await act(async () => registerReset.mock.calls[0]![0]());
+
+    expect(savedSettings().globalViewSettings).toMatchObject({
+      annotationToolbarItems: DEFAULT_ANNOTATION_TOOLBAR_ITEMS,
+      annotationToolbarMoreItems: [],
+    });
   });
 });
 

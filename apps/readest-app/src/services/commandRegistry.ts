@@ -197,21 +197,27 @@ const fontPanelItems = [
     section: 'CJK Font',
   },
   {
+    id: 'settings.font.fallbackFonts',
+    labelKey: _('Fallback Fonts'),
+    keywords: ['font', 'fallback', 'missing', 'rare', 'characters', 'glyph', 'cjk'],
+    section: 'CJK Font',
+  },
+  {
     id: 'settings.font.serifFont',
     labelKey: _('Serif Font'),
-    keywords: ['font', 'serif', 'family', 'typeface'],
+    keywords: ['font', 'serif', 'family', 'typeface', 'override', 'publisher'],
     section: 'Preferred Font',
   },
   {
     id: 'settings.font.sansSerifFont',
     labelKey: _('Sans-Serif Font'),
-    keywords: ['font', 'sans', 'serif', 'family', 'typeface'],
+    keywords: ['font', 'sans', 'serif', 'family', 'typeface', 'override', 'publisher'],
     section: 'Preferred Font',
   },
   {
     id: 'settings.font.monospaceFont',
     labelKey: _('Monospace Font'),
-    keywords: ['font', 'monospace', 'mono', 'code', 'fixed', 'width'],
+    keywords: ['font', 'monospace', 'mono', 'code', 'fixed', 'width', 'override', 'publisher'],
     section: 'Preferred Font',
   },
 ];
@@ -682,7 +688,7 @@ const languagePanelItems = [
   {
     id: 'settings.language.customTranslators',
     labelKey: _('Custom Translators'),
-    keywords: ['translation', 'custom', 'api key', 'openai', 'deepseek', 'ollama', 'deepl', 'llm'],
+    keywords: ['translation', 'custom', 'api key', 'deepl', 'prompt', 'llm'],
     section: 'Translation',
   },
   {
@@ -766,6 +772,16 @@ const aiPanelItems = [
     labelKey: _('OpenRouter Model'),
     keywords: ['openrouter', 'model', 'claude', 'gpt', 'llama', 'deepseek'],
     section: 'OpenRouter',
+  },
+];
+
+// integrations panel items
+const integrationsPanelItems = [
+  {
+    id: 'settings.integrations.aiServices',
+    labelKey: _('AI Services'),
+    keywords: ['ai', 'llm', 'api key', 'openai', 'deepseek', 'ollama', 'x-ray', 'translation'],
+    section: 'AI',
   },
 ];
 
@@ -918,6 +934,11 @@ export const buildCommandRegistry = (options: CommandRegistryOptions): CommandIt
   // add tts panel items
   for (const def of ttsPanelItems) {
     items.push(createSettingsItem(def, 'TTS'));
+  }
+
+  // add integrations panel items
+  for (const def of integrationsPanelItems) {
+    items.push(createSettingsItem(def, 'Integrations'));
   }
 
   // add custom panel items

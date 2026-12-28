@@ -97,6 +97,32 @@ describe('settingsAdapter', () => {
     }
   });
 
+  test("round-trips X-Ray's AI service", () => {
+    const xrayTranslatorId = 'llm-1';
+    const fields = settingsAdapter.pack({
+      name: 'singleton',
+      patch: { dictionarySettings: { providerOrder: [], providerEnabled: {}, xrayTranslatorId } },
+    });
+    expect(fields['dictionarySettings.xrayTranslatorId']).toBe(xrayTranslatorId);
+    expect(settingsAdapter.unpack(fields).patch.dictionarySettings).toMatchObject({
+      xrayTranslatorId,
+    });
+  });
+
+  test('round-trips the AI service that finds speakers', () => {
+    const speakerTranslatorId = 'llm-2';
+    const fields = settingsAdapter.pack({
+      name: 'singleton',
+      patch: {
+        dictionarySettings: { providerOrder: [], providerEnabled: {}, speakerTranslatorId },
+      },
+    });
+    expect(fields['dictionarySettings.speakerTranslatorId']).toBe(speakerTranslatorId);
+    expect(settingsAdapter.unpack(fields).patch.dictionarySettings).toMatchObject({
+      speakerTranslatorId,
+    });
+  });
+
   test('declares no `binary` capability — bundled metadata only', () => {
     expect(settingsAdapter.binary).toBeUndefined();
   });

@@ -82,11 +82,11 @@ const setup = ({ left = 0, width = 1000 } = {}) => {
     });
   };
   // A click on the page arrives from its iframe with the point in this window.
-  const tap = async (windowX: number, screenX: number) => {
+  const tap = async (tappedX: number, screenX: number, windowX = tappedX) => {
     await act(async () => {
       await result.current.handlePageFlip(
         new MessageEvent('message', {
-          data: { bookKey: BOOK_KEY, type: 'iframe-single-click', windowX, screenX },
+          data: { bookKey: BOOK_KEY, type: 'iframe-single-click', tappedX, windowX, screenX },
         }),
       );
     });
@@ -124,6 +124,21 @@ describe('usePagination click beside the page', () => {
   });
 });
 
+describe('usePagination tap while the page before is still turning', () => {
+  test('turns the way it was tapped, and tells the others where that point is now', async () => {
+    eventDispatcher.onSync('iframe-single-click', consume);
+    consume.mockReturnValueOnce(false);
+    const { view, tap } = setup();
+    // Tapped on the right; the page has since moved on by its width.
+    await tap(900, 900, -100);
+    expect(view.next).toHaveBeenCalledOnce();
+    expect(view.prev).not.toHaveBeenCalled();
+    expect(consume).toHaveBeenCalledWith(
+      expect.objectContaining({ detail: expect.objectContaining({ windowX: -100 }) }),
+    );
+  });
+});
+
 describe('usePagination click zones outside the page iframes', () => {
   // Container 0..1000: center band 375..625.
   test('the middle band toggles the bars instead of turning the page', async () => {
@@ -151,6 +166,23 @@ describe('usePagination click zones outside the page iframes', () => {
     await right.click(900);
     expect(right.view.next).toHaveBeenCalledOnce();
     expect(h.setHoveredBookKey).not.toHaveBeenCalled();
+  });
+
+  test('the middle band leaves the bars alone when it puts a card away (#9242)', async () => {
+    const take = vi.fn((_event: CustomEvent) => true);
+    eventDispatcher.onSync('reader-turn', take);
+    try {
+      const { view, click, tap } = setup();
+      await click(500);
+      await tap(500, 500);
+      expect(take.mock.calls.map(([event]) => event.detail)).toEqual([
+        { view, forward: false },
+        { view, forward: false },
+      ]);
+      expect(h.setHoveredBookKey).not.toHaveBeenCalled();
+    } finally {
+      eventDispatcher.offSync('reader-turn', take);
+    }
   });
 
   test('with click-to-paginate off, any click outside the page toggles', async () => {

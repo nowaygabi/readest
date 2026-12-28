@@ -13,6 +13,13 @@
 
 import type { SectionMark } from './providers/cache';
 
+// One utterance of a sentence. `voice` is its character's (roleVoices.ts).
+export interface SentencePart {
+  lang: string;
+  text: string;
+  voice?: string;
+}
+
 export interface DownloadableSentence {
   // Position in the section, 1:1 with the live timeline enumeration.
   ordinal: number;
@@ -21,8 +28,8 @@ export interface DownloadableSentence {
   mark: SectionMark;
   // What live playback synthesizes for the sentence, in order, with its
   // preprocessed text, so the computed cache keys are identical: usually one
-  // utterance, more when a tag splits the sentence. Playback records the last.
-  parts: { lang: string; text: string }[];
+  // utterance, more when a tag splits the sentence. Each part's key is recorded.
+  parts: SentencePart[];
 }
 
 export interface SectionEnumerator {
@@ -34,9 +41,9 @@ export interface SectionEnumerator {
 export interface CacheWarmer {
   registerSectionManifest(section: number, marks: SectionMark[]): void | Promise<void>;
   // Synthesize this sentence's parts into the cache (a hit is a no-op) and,
-  // once all are cached, record its key against the section manifest at the
-  // ordinal. Returns whether audio is now cached for it (false = offline miss
-  // / permanent failure).
+  // once all are cached, record their keys against the section manifest at
+  // the ordinal. Returns whether audio is now cached for it (false = offline
+  // miss / permanent failure).
   warmSentence(
     section: number,
     ordinal: number,
@@ -50,10 +57,7 @@ export interface CacheWarmer {
   // a few large requests; warmSentence then picks each sentence up as it
   // arrives. Resolves whether the section was handed off. A fatal failure
   // (e.g. quota) thrown by warmSentence ends the download.
-  prefetchSentences?(
-    sentences: { lang: string; text: string }[],
-    signal?: AbortSignal,
-  ): Promise<boolean>;
+  prefetchSentences?(sentences: SentencePart[], signal?: AbortSignal): Promise<boolean>;
   // The ordinals of this section's sentences already in the cache, every
   // part of them, with their marks recorded (in a few queries for the whole
   // section).

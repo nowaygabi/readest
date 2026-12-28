@@ -106,13 +106,13 @@ const finite = (points: InkPoint[]) =>
   points.every(([x, y]) => Number.isFinite(x) && Number.isFinite(y));
 
 /** Placed as one piece, each point within half a pixel of where it was drawn, moved by (dx, dy). */
-const asDrawn = (placed: InkPoint[][], drawn: InkPoint[], dx = 0, dy = 0) =>
+const asDrawn = (placed: InkPoint[][], drawn: InkPoint[], dx = 0, dy = 0, within = 0.5) =>
   placed.length === 1 &&
   placed[0]!.length === drawn.length &&
   placed[0]!.every(
     ([x, y], i) =>
-      Math.abs((x - drawn[i]![0]) * PAGE.width - dx) < 0.5 &&
-      Math.abs((y - drawn[i]![1]) * PAGE.height - dy) < 0.5,
+      Math.abs((x - drawn[i]![0]) * PAGE.width - dx) < within &&
+      Math.abs((y - drawn[i]![1]) * PAGE.height - dy) < within,
   );
 
 describe('ink after a paragraph that ends in a space (#8027)', () => {
@@ -169,8 +169,8 @@ describe('a stroke stays where it was drawn until the text moves', () => {
     style: 'line-height:24px',
   };
 
-  // An H: the first upright is drawn over a word, the crossbar clear of the
-  // text. Strokes drawn together share an anchor, here a whole word.
+  // An H: the first upright is drawn over two lines, the crossbar clear of the
+  // text. Strokes written together share an anchor.
   it('keeps a crossbar next to the upright it is drawn with', async () => {
     const { text, anchoring } = await setup(LINES);
     const word = text.ownerDocument.createRange();
@@ -180,13 +180,19 @@ describe('a stroke stays where it was drawn until the text moves', () => {
     const x = box.left + box.width / 2;
     const upright = toPage([0, 10, 20, 30, 40].map((d) => [x, box.top + d]));
     const pinned = anchoring.pin(upright)!;
-    expect(pinned.shape, 'the upright is fitted to the word').toBe('box');
+    expect(pinned.shape, 'the upright is fitted to the words').toBe('box');
     const bar = toPage([0, 5, 10, 15].map((d) => [560 + d, 300]));
 
-    const joined = anchoring.pin(bar, pinned.anchor)!;
+    const joined = anchoring.pin(
+      bar,
+      [{ id: 'a', color: '#000', width: 0.01, ...pinned }],
+      new Set(['a']),
+    )!;
 
-    expect(joined.anchor, 'the bar joins the upright').toBe(pinned.anchor);
+    const [first] = joined.changes!;
+    expect(joined.anchor, 'the bar joins the upright').toBe(first!.anchor);
     expect(asDrawn(anchoring.place(joined)!, bar), 'the bar is where it was drawn').toBe(true);
+    expect(asDrawn(anchoring.place(first!)!, upright), 'and so is the upright').toBe(true);
   });
 
   // Halfway between the lines a hand's wobble is nearer now to one, now to the other.
@@ -306,5 +312,130 @@ describe('a section in quirks mode, its frame wider than its root (#8982)', () =
     expect(asDrawn(anchoring.place(pinned!)!, drawn), 'the circle is where it was drawn').toBe(
       true,
     );
+  });
+});
+
+// Chromium gives the first letter after a hyphen at a line's end two rects, the
+// hyphen's on the line above and its own; WebKit only its own. A note measured
+// by both was written on a letter two lines tall, and shrank once the word was on
+// one line.
+describe('a margin note beside a line that ends in a hyphen', () => {
+  const words =
+    'All this has nothing to do with what is dig\u00ADnified by a long name in any town.';
+  const style = (right: number) =>
+    `margin:0;padding:0 ${right}px 0 20px;font:20px/30px sans-serif;text-align:justify`;
+
+  /** The letters before and after the hyphen's place, each on its own line. */
+  const lettersOf = (text: Text) =>
+    [-1, 1].map((step) => {
+      const at = text.data.indexOf('\u00AD') + step;
+      const letter = text.ownerDocument.createRange();
+      letter.setStart(text, at);
+      letter.setEnd(text, at + 1);
+      return [...letter.getClientRects()].at(-1)!;
+    }) as [DOMRect, DOMRect];
+
+  it('keeps its size when the word is on one line again', async () => {
+    const { doc, view, text } = await setup({ body: `<p>${words}</p>`, style: '' });
+    let right = 150;
+    let [before, after] = lettersOf(text);
+    // The widest column that breaks the word at the hyphen.
+    for (; right < 400 && after.top <= before.top; right++) {
+      doc.body.setAttribute('style', style(right));
+      [before, after] = lettersOf(text);
+    }
+    expect(after.top, 'the word breaks at its hyphen').toBeGreaterThan(before.top);
+    const x = PAGE.width - right + 20;
+    const y = before.top + before.height / 2;
+    const drawn = toPage(STEPS.map((d, i) => [x + d, y + (i % 2 ? -8 : 8)]));
+
+    const pinned = createInkAnchoring(view, 0, PAGE)!.pin(drawn)!;
+
+    expect(pinned.shape).toBe('noteR');
+    const stroke = { ...pinned, id: 'a', color: '#000', width: 0.01 };
+    const written = createInkAnchoring(view, 0, PAGE)!.noteFrameOf(stroke)!;
+    expect(written.unit, 'it is measured by one line').toBeCloseTo(before.height, 1);
+    expect(written.top, 'it goes with the line it is beside').toBeCloseTo(before.top, 0);
+
+    doc.body.setAttribute('style', style(60));
+    [before, after] = lettersOf(text);
+    expect(after.top, 'the word is on one line').toBe(before.top);
+    const relaid = createInkAnchoring(view, 0, PAGE)!.noteFrameOf(stroke)!;
+    expect(relaid.unit, 'it keeps its size').toBeCloseTo(written.unit, 1);
+  });
+});
+
+// The space beside a word can go on the line before it. A mark bound to the
+// space too then left a part of itself there, or was squeezed.
+describe('a mark that reaches the spaces beside its word', () => {
+  const style = (width: number) =>
+    `margin:0;width:${width}px;font:20px/30px sans-serif;word-spacing:10px`;
+  const circle = ({ left, top, width, height }: DOMRect) =>
+    toPage(
+      Array.from({ length: 25 }, (_, i) => {
+        const a = (i / 24) * 2 * Math.PI;
+        const [rx, ry] = [width / 2 + 12, height / 2 + 4];
+        return [left + width / 2 + rx * Math.cos(a), top + height / 2 + ry * Math.sin(a)];
+      }),
+    );
+  const underline = ({ left, bottom, width }: DOMRect) =>
+    toPage(Array.from({ length: 13 }, (_, i) => [left - 5 + ((width + 10) * i) / 12, bottom - 1]));
+
+  it.each([
+    ['a circle', circle],
+    ['an underline', underline],
+  ])('keeps %s on the word when the word starts a line', async (_, draw) => {
+    const body = '<p style="margin:0">All of the words here fit on one line</p>';
+    const { doc, view, text } = await setup({ body, style: '' });
+    const boxOf = (word: string) => {
+      const range = doc.createRange();
+      range.setStart(text, text.data.indexOf(word));
+      range.setEnd(text, text.data.indexOf(word) + word.length);
+      return range.getBoundingClientRect();
+    };
+    doc.body.setAttribute('style', style(PAGE.width));
+    const drawnOn = boxOf('here');
+    const drawn = draw(drawnOn);
+
+    const pinned = createInkAnchoring(view, 0, PAGE)!.pin(drawn)!;
+
+    const marked = (view.resolveCFI(pinned.anchor!).anchor as () => Range)();
+    expect(marked.toString(), 'it marks the word alone').toBe('here');
+
+    for (let width = PAGE.width; boxOf('here').top === drawnOn.top && width > 0; width--)
+      doc.body.setAttribute('style', style(width));
+    const now = boxOf('here');
+    expect(boxOf('words').top, 'the word before stays on its line').toBe(drawnOn.top);
+    const placed = createInkAnchoring(view, 0, PAGE)!.place(pinned)!;
+    const [dx, dy] = [now.left - drawnOn.left, now.top - drawnOn.top];
+    // WebKit's width for a word changes by up to a pixel with where it is.
+    expect(asDrawn(placed, drawn, dx, dy, 2), 'the mark moved with the word').toBe(true);
+  });
+});
+
+describe('ink that starts on the text and ends in the margin', () => {
+  const style = 'margin:0;padding:0 200px 0 20px;font:20px/30px sans-serif;text-align:justify';
+  const EDGE = PAGE.width - 200;
+  const page = {
+    body: `<p style="margin:0">${'All the words of a line reach its end. '.repeat(6)}</p>`,
+    style,
+  };
+
+  /** From `on` px inside the text to `out` px past its edge, along the first line. */
+  const arrow = (on: number, out: number) =>
+    toPage(STEPS.map((_, i) => [EDGE - on + ((on + out) * i) / 5, 12 + (i % 2 ? 6 : 0)]));
+
+  it('stays with the words it is drawn from', async () => {
+    const { anchoring } = await setup(page);
+    expect(anchoring.pin(arrow(30, 120))!.shape).not.toMatch(/^note/);
+    // A straight one is stored as its two ends.
+    const ends = arrow(30, 120).filter((_, i) => i % 5 === 0);
+    expect(anchoring.pin(ends)!.shape).not.toMatch(/^note/);
+  });
+
+  it('is a note when it only brushes them, or misses them', async () => {
+    const { anchoring } = await setup(page);
+    expect(anchoring.pin(arrow(3, 40))!.shape).toBe('noteR');
+    expect(anchoring.pin(arrow(-8, 40))!.shape).toBe('noteR');
   });
 });

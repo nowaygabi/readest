@@ -8,6 +8,7 @@ import {
   HighlightStyle,
   ViewSettings,
 } from '@/types/book';
+import { isRTLText } from '@/services/rsvp/utils';
 import { uniqueId } from '@/utils/misc';
 import { nextBooknoteStamp } from '@/utils/booknoteStamp';
 import { SystemSettings } from '@/types/settings';
@@ -161,12 +162,17 @@ export function getHandlePositionsFromRange(
   // The PDF page iframe is often scaled to fit the screen. getClientRects()
   // returns coordinates in the iframe's unscaled CSS space; use the inverse
   // transform from the selection drag hit-testing path to position both handles.
+  // Right-to-left text starts at its right. The letters at the two ends decide:
+  // an English word in an Arabic line still runs from left to right.
+  const text = range.toString();
+  const isStartRtl = isRTLText(text.match(/\p{L}/u)?.[0] ?? '');
+  const isEndRtl = isRTLText(text.match(/\p{L}(?=\P{L}*$)/u)?.[0] ?? '');
   const startPoint = {
-    x: isVertical ? firstRect.right : firstRect.left,
+    x: isVertical || isStartRtl ? firstRect.right : firstRect.left,
     y: firstRect.top,
   };
   const endPoint = {
-    x: isVertical ? lastRect.left : lastRect.right,
+    x: isVertical || isEndRtl ? lastRect.left : lastRect.right,
     y: lastRect.bottom,
   };
   // Popup/paragraph ranges may live in the host document, already in viewport space.
@@ -389,6 +395,17 @@ export function decideAnnotationDraw(
   if (style === 'highlight') return 'highlight';
   if (style === 'underline' || style === 'squiggly') return style;
   return 'none';
+}
+
+/** The writing mode of the text a range starts in, or undefined where the document has no layout. */
+export function getRangeWritingMode(doc: Document, range: Range): string | undefined {
+  const node = range.startContainer;
+  const element = node.nodeType === 1 ? (node as Element) : node.parentElement;
+  return (element && doc.defaultView?.getComputedStyle(element).writingMode) || undefined;
+}
+
+export function isVerticalWritingMode(writingMode: string | undefined): boolean {
+  return writingMode === 'vertical-rl' || writingMode === 'vertical-lr';
 }
 
 /**

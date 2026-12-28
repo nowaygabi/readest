@@ -35,6 +35,7 @@ function makeSettings(overrides: Partial<SystemSettings> = {}): SystemSettings {
     localBooksDir: '/Users/me/Books',
     customRootDir: '/Users/me/readest',
     externalLibraryFolders: ['/Users/me/Duokan', '/Users/me/Calibre'],
+    fontFolders: ['/Users/me/Fonts'],
     keepLogin: true,
     screenBrightness: 0.7,
     autoScreenBrightness: false,
@@ -67,6 +68,7 @@ function makeSettings(overrides: Partial<SystemSettings> = {}): SystemSettings {
         name: 'My LLM',
         baseUrl: 'https://api.example.com/v1',
         apiKey: 'tr-secret',
+        customHeaders: { 'X-Secret': 'tr-header' },
         addedAt: 1,
         updatedAt: 1,
       },
@@ -77,6 +79,7 @@ function makeSettings(overrides: Partial<SystemSettings> = {}): SystemSettings {
         name: 'My TTS',
         baseUrl: 'https://tts.example.com/v1',
         apiKey: 'tts-secret',
+        customHeaders: { 'X-Secret': 'tts-header' },
         model: 'tts-1',
         addedAt: 1,
         updatedAt: 1,
@@ -167,6 +170,7 @@ describe('sanitizeSettingsForBackup - blacklist', () => {
     expect(out['localBooksDir']).toBeUndefined();
     expect(out['customRootDir']).toBeUndefined();
     expect(out['externalLibraryFolders']).toBeUndefined();
+    expect(out['fontFolders']).toBeUndefined();
     expect(out['savedBookCoverForLockScreenPath']).toBeUndefined();
   });
 
@@ -301,8 +305,10 @@ describe('sanitizeSettingsForBackup - credentials', () => {
     expect(out.opdsCatalogs[0]!.username).toBeUndefined();
     expect(out.opdsCatalogs[0]!.password).toBeUndefined();
     expect(out.customTranslators![0]!.apiKey).toBeUndefined();
+    expect(out.customTranslators![0]!.customHeaders).toBeUndefined();
     expect(out.customTranslators![0]!.baseUrl).toBe('https://api.example.com/v1');
     expect(out.customTTSServices![0]!.apiKey).toBeUndefined();
+    expect(out.customTTSServices![0]!.customHeaders).toBeUndefined();
     expect(out.customTTSServices![0]!.baseUrl).toBe('https://tts.example.com/v1');
   });
 
@@ -447,6 +453,49 @@ describe('mergeRestoredSettings', () => {
       server: 'https://neodb.social',
       accessToken: 'device-token',
       username: 'me',
+    });
+  });
+
+  it('leaves the AniList sign-in out of a backup, and this device’s alone on restore', () => {
+    const anilist = {
+      enabled: true,
+      accessToken: 'device-token',
+      username: 'me',
+      series: {},
+      lastSyncedAt: 0,
+    };
+    const link = { mediaId: 30642, title: 'Vinland Saga' };
+    const series = { 'Vinland Saga': { ...link, progress: 6 } };
+    const backup = sanitizeSettingsForBackup(
+      makeSettings({ anilist: { ...anilist, accessToken: 'x', username: 'other', series } }),
+    );
+    expect(JSON.stringify(backup.anilist)).not.toMatch(/"x"|other/);
+    const merged = mergeRestoredSettings(makeSettings({ anilist }), backup);
+    expect(merged.anilist).toMatchObject({
+      accessToken: 'device-token',
+      username: 'me',
+      // Chapter 6 went to the other account: this one's list has to be asked.
+      series: { 'Vinland Saga': { ...link, progress: 0 } },
+    });
+  });
+
+  it('asks AniList about every linked series again after a restore', () => {
+    const anilist = { enabled: true, username: 'me', lastSyncedAt: 0 };
+    const own = { mediaId: 30642, title: 'Vinland Saga', progress: 6 };
+    const theirs = { mediaId: 30002, title: 'Berserk', progress: 12 };
+    const backup = sanitizeSettingsForBackup(
+      makeSettings({ anilist: { ...anilist, accessToken: 'theirs', series: { Berserk: theirs } } }),
+      { includeCredentials: true },
+    );
+    const merged = mergeRestoredSettings(
+      makeSettings({
+        anilist: { ...anilist, accessToken: 'mine', series: { 'Vinland Saga': own } },
+      }),
+      backup,
+    );
+    expect(merged.anilist).toMatchObject({
+      accessToken: 'theirs',
+      series: { 'Vinland Saga': { ...own, progress: 0 }, Berserk: { ...theirs, progress: 0 } },
     });
   });
 
@@ -926,6 +975,8 @@ describe('mergeRestoredSettings', () => {
       });
       expect(merged.customTranslators![0]!.apiKey).toBe('tr-secret');
       expect(merged.customTTSServices![0]!.apiKey).toBe('tts-secret');
+      expect(merged.customTranslators![0]!.customHeaders).toEqual({ 'X-Secret': 'tr-header' });
+      expect(merged.customTTSServices![0]!.customHeaders).toEqual({ 'X-Secret': 'tts-header' });
     });
 
     it('keeps the OPDS sign-in token of a catalog this device signed in to', () => {
@@ -961,6 +1012,19 @@ describe('mergeRestoredSettings', () => {
       const device = makeSettings({ opdsCatalogs: [{ ...catalog, customHeaders: {} }] });
       const opdsCatalogs = [{ ...catalog, customHeaders: { 'X-Id': 'theirs' } }];
       expect(mergeRestoredSettings(device, { opdsCatalogs }).opdsCatalogs).toEqual(opdsCatalogs);
+    });
+
+    it("keeps a backup's own headers for a service that signs in with them alone", () => {
+      const lists = (header: string) => {
+        const { customTranslators, customTTSServices } = makeSettings();
+        const signIn = { apiKey: undefined, customHeaders: { 'X-Secret': header } };
+        return {
+          customTranslators: [{ ...customTranslators![0]!, ...signIn }],
+          customTTSServices: [{ ...customTTSServices![0]!, ...signIn }],
+        };
+      };
+      const merged = mergeRestoredSettings(makeSettings(lists('device')), lists('backup'));
+      expect(merged).toMatchObject(lists('backup'));
     });
 
     it('never gives a sign-in to another address', () => {

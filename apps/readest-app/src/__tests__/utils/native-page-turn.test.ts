@@ -312,6 +312,89 @@ describe('Android native page-turn pipeline', () => {
     }
   });
 
+  describe('an invalidation that lands as a warm-up ends', () => {
+    // The next section loads under the last preview and the paginator
+    // stabilizes while the warm-up lowers its cover. The returned settle
+    // lets the warm-up end and lists the commands from the invalidation on.
+    const invalidateAsWarmUpEnds = async (f: ReturnType<typeof fixture>) => {
+      const reply = f.call.getMockImplementation()!;
+      let endIdle: (() => void) | undefined;
+      f.call.mockImplementation(async (args) => {
+        const result = reply(args);
+        if (args.op === 'idle' && !endIdle)
+          await new Promise<void>((resolve) => (endIdle = resolve));
+        return result;
+      });
+      const warming = f.controller.prepareCapture('curl');
+      await vi.waitFor(() => expect(endIdle).toBeDefined());
+      f.controller.invalidateNativePages();
+      f.controller.invalidatePreparedCapture();
+      const again = f.controller.prepareCapture('curl');
+      return async () => {
+        endIdle!();
+        await warming;
+        await again;
+        return sinceInvalidation(f);
+      };
+    };
+    const sinceInvalidation = (f: ReturnType<typeof fixture>) => {
+      const ops = f.call.mock.calls.map(([args]) => args);
+      return ops.slice(ops.findIndex((args) => args.op === 'invalidate'));
+    };
+
+    it('warms the pages again', async () => {
+      const f = fixture();
+      try {
+        const settle = await invalidateAsWarmUpEnds(f);
+        const captured = (await settle()).filter((args) => args.op === 'capture');
+        expect(captured.map((args) => args.key)).toEqual(['1', '2', '0']);
+      } finally {
+        f.controller.dispose();
+      }
+    });
+
+    it('leaves the next reader its pages when its own reader has closed', async () => {
+      const closed = fixture();
+      const next = fixture();
+      try {
+        const settle = await invalidateAsWarmUpEnds(closed);
+        closed.controller.dispose();
+        expect(await next.controller.prepareCapture('curl')).toBe(true);
+        await settle();
+        expect(next.events).not.toContain('invalidate');
+      } finally {
+        closed.controller.dispose();
+        next.controller.dispose();
+      }
+    });
+
+    it('leaves a tap that follows it to take its own pages', async () => {
+      const f = fixture();
+      try {
+        const settle = await invalidateAsWarmUpEnds(f);
+        const tapped = f.controller.turn(true, false);
+        await settle();
+        expect(await tapped).toBe(true);
+        // A warm-up beside the turn would take the current page a second time.
+        const captured = sinceInvalidation(f).filter((args) => args.op === 'capture');
+        expect(captured.filter((args) => args.key === '1')).toHaveLength(1);
+      } finally {
+        f.controller.dispose();
+      }
+    });
+
+    it('previews no page once Read Aloud or Auto Scroll has started', async () => {
+      const f = fixture();
+      try {
+        const settle = await invalidateAsWarmUpEnds(f);
+        f.blockPreview();
+        expect((await settle()).map((args) => args.op)).toEqual(['invalidate']);
+      } finally {
+        f.controller.dispose();
+      }
+    });
+  });
+
   it('invalidates the native pages at once when nothing holds the cover', async () => {
     const f = fixture();
     f.controller.invalidateNativePages();
@@ -642,6 +725,58 @@ describe('Android native page-turn pipeline', () => {
     }
   });
 
+  // The touch starts the capture of the page on screen, and the turn needs that
+  // page as well. Taking it again made the curl start late (#9718).
+  describe('a turn that starts while the page on screen is captured', () => {
+    const start = async (
+      touch: boolean,
+      forward: boolean,
+      during: NativePaperCommand['op'] = 'capture',
+    ) => {
+      const f = fixture();
+      let release!: (result: NativePaperResult) => void;
+      const baseCall = f.call.getMockImplementation()!;
+      f.call.mockImplementation(async (args) => {
+        if (args.op === during && !release) {
+          f.events.push(args.op);
+          return await new Promise<NativePaperResult>((resolve) => {
+            release = resolve;
+          });
+        }
+        return baseCall(args);
+      });
+      try {
+        if (touch) f.controller.retainPreparedCapture();
+        const warming = f.controller.prepareCapture('curl');
+        await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+
+        const dragging = f.controller.beginDrag(forward, false, 'curl');
+        release({ ready: true });
+        await warming;
+        expect(await dragging).toBe(true);
+        const captures = f.call.mock.calls.flatMap(([args]) =>
+          args.op === 'capture' ? [args.key] : args.op === 'abortCapture' ? ['abort'] : [],
+        );
+        await f.controller.endDrag(true);
+        return captures;
+      } finally {
+        f.controller.dispose();
+      }
+    };
+
+    it('uses the capture that the touch started', async () => {
+      expect(await start(true, true)).toEqual(['1', '2']);
+    });
+
+    it('uses the capture of an idle warm-up, which previews no page before the turn', async () => {
+      expect(await start(false, false)).toEqual(['1', '0']);
+    });
+
+    it('still stops a warm-up that is past that page', async () => {
+      expect(await start(false, false, 'cover')).toEqual(['1', '0']);
+    });
+  });
+
   it('binds data-native-turn-frozen strictly to the turning host cell during start..settling and thaws on navigate/error', async () => {
     const f = fixture();
     const frozenAtOp: Record<string, string | undefined> = {};
@@ -734,6 +869,45 @@ describe('Android native page-turn pipeline', () => {
         ).toBe(true),
       );
 
+      await f.controller.endDrag(false);
+    } finally {
+      f.controller.dispose();
+    }
+  });
+
+  it('says where the finger went down, which native has not seen for a first touch', async () => {
+    const f = fixture();
+    const baseCall = f.call.getMockImplementation()!;
+    f.call.mockImplementation(async (args) => ({ ...(await baseCall(args)), touchTracked: false }));
+    const sent = (op: string) => f.call.mock.calls.findLast(([args]) => args.op === op)?.[0];
+    try {
+      const dragging = f.controller.beginDrag(true, false, 'curl');
+      f.controller.moveDrag(0.1, 0.5, 0.7);
+      expect(await dragging).toBe(true);
+      expect(sent('start')).toMatchObject({ progress: 0.1, row: 0.7 });
+      f.controller.moveDrag(0.3, 0.55, 0.7);
+      await vi.waitFor(() => expect(sent('move')).toMatchObject({ progress: 0.3, row: 0.7 }));
+      await f.controller.endDrag(false);
+    } finally {
+      f.controller.dispose();
+    }
+  });
+
+  it('repeats where the finger went down when it moved while the turn was starting', async () => {
+    const f = fixture();
+    let releaseStart!: (result: NativePaperResult) => void;
+    const baseCall = f.call.getMockImplementation()!;
+    f.call.mockImplementation((args) =>
+      args.op === 'start' ? new Promise((resolve) => (releaseStart = resolve)) : baseCall(args),
+    );
+    const sent = (op: string) => f.call.mock.calls.findLast(([args]) => args.op === op)?.[0];
+    try {
+      const dragging = f.controller.beginDrag(true, false, 'curl');
+      await vi.waitFor(() => expect(sent('start')).toBeDefined());
+      f.controller.moveDrag(0.35, 0.5, 0.2);
+      releaseStart({ ready: true, touchTracked: false });
+      expect(await dragging).toBe(true);
+      await vi.waitFor(() => expect(sent('move')).toMatchObject({ progress: 0.35, row: 0.2 }));
       await f.controller.endDrag(false);
     } finally {
       f.controller.dispose();

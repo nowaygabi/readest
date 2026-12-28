@@ -97,6 +97,62 @@ const makeCard = (overrides: Partial<BookOrbitBookCard> = {}): BookOrbitBookCard
 });
 
 describe('BookOrbit bookshelf sync', () => {
+  it('refreshes progress only while the book is an untouched catalog entry', () => {
+    const card = makeCard({
+      title: "Alice's Adventures in Wonderland",
+      authors: ['Lewis Carroll'],
+      files: [
+        { id: 101, format: 'epub', role: 'primary', fileHash: 'c3fb0267501e739bcaba03de24d1d974' },
+      ],
+      readingProgress: 0,
+      readStatus: { status: 'unread' },
+    });
+    const sync = (library: Book[]) =>
+      reconcileBookOrbitBooks({ cards: [card], library, now: 3000 }).upserts;
+    const initial = sync([]);
+    card.readingProgress = 60;
+    card.readStatus = { status: 'reading' };
+    const reading = sync(initial);
+    expect(reading[0]).toMatchObject({ progress: [60, 100], readingStatus: 'reading' });
+    expect(sync(reading)).toEqual([]);
+
+    card.readingProgress = 75;
+    expect(sync(reading)[0]?.progress).toEqual([75, 100]);
+    delete card.readingProgress;
+    expect(sync(reading)).toEqual([]);
+
+    card.readStatus = { status: 'unread' };
+    card.readingProgress = null;
+    expect(sync(reading)[0]).toMatchObject({ progress: undefined, readingStatus: 'unread' });
+    card.readingProgress = 0;
+    expect(sync(reading)[0]).toMatchObject({ progress: undefined, readingStatus: 'unread' });
+    expect(sync([{ ...reading[0]!, downloadedAt: null }])).toEqual([]);
+    card.readStatus = { status: 'reading' };
+    const cleared = { ...reading[0]!, readingStatus: undefined, readingStatusUpdatedAt: 2000 };
+    expect(sync([cleared])).toEqual([]);
+    expect(
+      sync([{ ...cleared, deletedAt: 2000, downloadedAt: null, progress: null }])[0]?.readingStatus,
+    ).toBe('reading');
+  });
+
+  // BookOrbit deletes the progress row when progress is cleared or a reread starts, whatever the status.
+  it.each([
+    ['rereading', 'reading'],
+    ['read', 'finished'],
+    ['want_to_read', 'unread'],
+  ] as const)('drops progress the server cleared from a %s book', (status, readingStatus) => {
+    const card = makeCard({ readingProgress: 100, readStatus: { status: 'read' } });
+    const sync = (library: Book[]) =>
+      reconcileBookOrbitBooks({ cards: [card], library, now: 3000 }).upserts;
+    const [finished] = sync([]);
+    expect(finished!.progress).toEqual([100, 100]);
+
+    card.readingProgress = null;
+    card.readStatus = { status };
+    expect(sync([finished!])[0]).toMatchObject({ progress: undefined, readingStatus });
+    expect(sync([{ ...finished!, downloadedAt: 50 }])).toEqual([]);
+  });
+
   it('round-trips ebook source identifiers and ignores invalid strings', () => {
     const src = makeBookOrbitEbookSource(12, 34);
     expect(parseBookOrbitEbookSource(src)).toEqual({ bookId: 12, fileId: 34 });
@@ -379,6 +435,7 @@ describe('BookOrbit bookshelf sync against the store', () => {
   const makeAppService = () =>
     ({
       exists: vi.fn(async () => true),
+      loadLibraryBooks: vi.fn(async () => []),
       saveLibraryBooks: vi.fn(async () => {}),
       saveSettings: vi.fn(async () => {}),
     }) as unknown as AppService;
@@ -392,6 +449,61 @@ describe('BookOrbit bookshelf sync against the store', () => {
       } as SystemSettings,
     });
   };
+
+  it.each([
+    'known',
+    'new',
+    'catalog',
+    'duplicate',
+  ])('keeps progress saved by another window (%s)', async (kind) => {
+    enableSync();
+    const hash = 'c3fb0267501e739bcaba03de24d1d974';
+    const source = 'bookorbit:ebook:42:101';
+    const stub = makeBook({
+      hash: kind !== 'new' ? hash : md5(source),
+      title: "Alice's Adventures in Wonderland",
+      author: 'Lewis Carroll',
+      progress: [5, 100],
+      metadata: makeMeta({
+        bookOrbitSource: source,
+        bookOrbitFileHash: kind !== 'new' ? hash : undefined,
+      }),
+    });
+    useLibraryStore.setState({ library: [stub], libraryLoaded: true });
+    server.cards = [
+      makeCard({
+        title: stub.title,
+        authors: [stub.author],
+        readingProgress: 12,
+        files: [{ id: 101, format: 'epub', role: 'primary' }],
+      }),
+    ];
+    server.hashes = new Map([[101, hash]]);
+    const app = makeAppService();
+    const downloadedAt = kind === 'catalog' ? undefined : 150;
+    const newer: Book = {
+      ...stub,
+      downloadedAt,
+      updatedAt: 200,
+      progress: [37, 100],
+      readingStatus: 'finished',
+    };
+    app.loadLibraryBooks = async () => {
+      if (kind !== 'duplicate') return [newer];
+      useLibraryStore.setState({ library: [newer, { ...stub, deletedAt: 110 }] });
+      return [stub];
+    };
+    await syncBookOrbitLibrary(app);
+    expect(app.saveLibraryBooks).toHaveBeenCalledWith([
+      expect.objectContaining({
+        hash: stub.hash,
+        deletedAt: null,
+        downloadedAt,
+        readingStatus: 'finished',
+        progress: [37, 100],
+      }),
+    ]);
+  });
 
   it('keys a new entry by the file hash from the catalog, so a local copy is not listed twice', async () => {
     enableSync();
@@ -877,5 +989,212 @@ describe('BookOrbit bookshelf download auto-pairing', () => {
       warnSpy.mockRestore();
       vi.useRealTimers();
     }
+  });
+
+  it('migrates a valid BookOrbit audiobook pairing onto the replacement entry when an EPUB is replaced', async () => {
+    const settings = useSettingsStore.getState().settings ?? ({} as SystemSettings);
+    useSettingsStore.setState({
+      settings: {
+        ...settings,
+        bookorbit: { ...settings.bookorbit, enabled: true, syncLibrary: true },
+      } as SystemSettings,
+    });
+
+    const oldBook = makeBook({
+      hash: 'old-epub-hash',
+      downloadedAt: 200,
+      metadata: makeMeta({
+        bookOrbitSource: 'bookorbit:ebook:42:101',
+        bookOrbitFileHash: 'old-epub-hash',
+        bookOrbitHasAudiobook: true,
+      }),
+    });
+    useLibraryStore.setState({ library: [oldBook], libraryLoaded: true });
+
+    server.cards = [
+      makeCard({
+        id: 42,
+        files: [
+          { id: 102, format: 'epub', role: 'primary' },
+          { id: 201, format: 'm4b', role: 'content' },
+        ],
+      }),
+    ];
+    server.hashes = new Map([[102, 'new-epub-hash']]);
+
+    const existingPairing = {
+      version: 1 as const,
+      title: 'Sample Novel',
+      files: [{ id: 'bookorbit', name: 'Sample Novel', path: 'bookorbit://42', duration: 120 }],
+      chapters: [{ id: 'ch_1', fileId: 'bookorbit', label: 'Chapter 1', start: 0, end: 120 }],
+      mappings: [{ ebookChapterId: 'ch1.xhtml', audioChapterId: 'ch_1' }],
+      createdAt: 100,
+      source: {
+        kind: 'bookorbit' as const,
+        bookId: 42,
+        tracks: [
+          {
+            index: 0,
+            startOffset: 0,
+            duration: 120,
+            contentUrl: '/api/v1/audiobooks/42/assets/aud_0/content',
+          },
+        ],
+      },
+    };
+    const configs = new Map<string, BookConfig>([
+      [
+        'old-epub-hash',
+        {
+          updatedAt: 50,
+          audiobook: existingPairing,
+          viewSettings: { ttsUseNarration: false },
+        } as BookConfig,
+      ],
+    ]);
+    const saveBookConfig = vi.fn(async (target: Book, config: BookConfig) => {
+      configs.set(target.hash, config);
+    });
+    const appService = {
+      exists: vi.fn(async () => true),
+      saveLibraryBooks: vi.fn(async () => {}),
+      saveSettings: vi.fn(async () => {}),
+      loadBookConfig: vi.fn(async (target: Book) => {
+        return configs.get(target.hash) ?? ({ updatedAt: 0, viewSettings: {} } as BookConfig);
+      }),
+      saveBookConfig,
+    } as unknown as AppService;
+
+    await syncBookOrbitLibrary(appService);
+
+    expect(saveBookConfig).toHaveBeenCalledTimes(1);
+    const [savedBook, savedConfig] = saveBookConfig.mock.calls[0]!;
+    expect(savedBook.hash).toBe('new-epub-hash');
+    expect(savedConfig.audiobook).toEqual(existingPairing);
+    expect(savedConfig.viewSettings?.ttsUseNarration).toBe(false);
+  });
+
+  it('re-validates and refreshes a 0s BookOrbit pairing on subsequent library syncs once valid duration is available', async () => {
+    const settings = useSettingsStore.getState().settings ?? ({} as SystemSettings);
+    useSettingsStore.setState({
+      settings: {
+        ...settings,
+        bookorbit: { ...settings.bookorbit, enabled: true, syncLibrary: true },
+      } as SystemSettings,
+    });
+
+    const downloaded = makeBook({
+      hash: 'paired-hash',
+      downloadedAt: 200,
+      metadata: makeMeta({
+        bookOrbitSource: 'bookorbit:ebook:42:101',
+        bookOrbitFileHash: 'paired-hash',
+        bookOrbitHasAudiobook: true,
+      }),
+    });
+    useLibraryStore.setState({ library: [downloaded], libraryLoaded: true });
+
+    server.cards = [
+      makeCard({
+        id: 42,
+        files: [
+          { id: 101, format: 'epub', role: 'primary' },
+          { id: 201, format: 'm4b', role: 'content' },
+        ],
+      }),
+    ];
+    server.hashes = new Map();
+    server.getManifest.mockResolvedValueOnce(makeManifest(42));
+    const destroy = vi.fn();
+    server.mockOpen.mockResolvedValueOnce({
+      book: { toc: [{ label: 'Chapter 1', href: 'ch1.xhtml' }], destroy },
+    });
+
+    const staleZeroPairing = {
+      version: 1 as const,
+      title: 'Sample Novel',
+      files: [{ id: 'bookorbit', name: 'Sample Novel', path: 'bookorbit://42', duration: 0 }],
+      chapters: [{ id: 'ch_1', fileId: 'bookorbit', label: 'Chapter 1', start: 0, end: 0 }],
+      mappings: [{ ebookChapterId: 'ch1.xhtml', audioChapterId: 'ch_1' }],
+      createdAt: 100,
+      source: {
+        kind: 'bookorbit' as const,
+        bookId: 42,
+        tracks: [
+          {
+            index: 0,
+            startOffset: 0,
+            duration: 0,
+            contentUrl: '/api/v1/audiobooks/42/assets/aud_0/content',
+          },
+        ],
+      },
+    };
+    const { appService, saveBookConfig } = makeDownloadAppService({
+      audiobook: staleZeroPairing,
+    });
+    Object.assign(appService, {
+      exists: vi.fn(async () => true),
+      saveLibraryBooks: vi.fn(async () => {}),
+      saveSettings: vi.fn(async () => {}),
+    });
+
+    await syncBookOrbitLibrary(appService);
+
+    expect(server.getManifest).toHaveBeenCalledWith(42);
+    expect(saveBookConfig).toHaveBeenCalledTimes(1);
+    const [, savedConfig] = saveBookConfig.mock.calls[0]!;
+    expect(savedConfig.audiobook?.files[0]?.duration).toBe(120);
+    expect(savedConfig.audiobook?.source?.tracks[0]?.duration).toBe(120);
+    expect(destroy).toHaveBeenCalledTimes(1);
+  });
+
+  // Unpairing leaves no trace in the config, so a sync that paired every
+  // unpaired book would undo it within minutes.
+  it('does not pair a downloaded book that has no pairing on a library sync', async () => {
+    const settings = useSettingsStore.getState().settings ?? ({} as SystemSettings);
+    useSettingsStore.setState({
+      settings: {
+        ...settings,
+        bookorbit: { ...settings.bookorbit, enabled: true, syncLibrary: true },
+      } as SystemSettings,
+    });
+    useLibraryStore.setState({
+      library: [
+        makeBook({
+          hash: 'unpaired-hash',
+          downloadedAt: 200,
+          metadata: makeMeta({
+            bookOrbitSource: 'bookorbit:ebook:42:101',
+            bookOrbitFileHash: 'unpaired-hash',
+            bookOrbitHasAudiobook: true,
+          }),
+        }),
+      ],
+      libraryLoaded: true,
+    });
+    server.cards = [
+      makeCard({
+        id: 42,
+        files: [
+          { id: 101, format: 'epub', role: 'primary' },
+          { id: 201, format: 'm4b', role: 'content' },
+        ],
+      }),
+    ];
+    server.hashes = new Map();
+    server.getManifest.mockClear();
+    const { appService, saveBookConfig, loadBookContent } = makeDownloadAppService();
+    Object.assign(appService, {
+      exists: vi.fn(async () => true),
+      saveLibraryBooks: vi.fn(async () => {}),
+      saveSettings: vi.fn(async () => {}),
+    });
+
+    await syncBookOrbitLibrary(appService);
+
+    expect(server.getManifest).not.toHaveBeenCalled();
+    expect(loadBookContent).not.toHaveBeenCalled();
+    expect(saveBookConfig).not.toHaveBeenCalled();
   });
 });

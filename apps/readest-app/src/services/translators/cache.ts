@@ -49,14 +49,14 @@ const openDatabase = (): Promise<IDBDatabase> => {
   });
 };
 
-export const loadCacheFromDB = async (
-  options: {
-    maxAge?: number;
-    maxEntries?: number;
-    onlyLoadProviders?: string[];
-    onlyLoadLanguages?: { source?: string[]; target?: string[] };
-  } = {},
-): Promise<void> => {
+interface PreloadOptions {
+  maxAge?: number;
+  maxEntries?: number;
+  onlyLoadProviders?: string[];
+  onlyLoadLanguages?: { source?: string[]; target?: string[] };
+}
+
+export const loadCacheFromDB = async (options: PreloadOptions = {}): Promise<void> => {
   try {
     const db = await openDatabase();
     const transaction = db.transaction(STORE_NAME, 'readonly');
@@ -102,14 +102,7 @@ export const loadCacheFromDB = async (
   }
 };
 
-const processLoadedEntries = (
-  entries: CacheEntry[],
-  options: {
-    maxAge?: number;
-    maxEntries?: number;
-    onlyLoadLanguages?: { source?: string[]; target?: string[] };
-  },
-): void => {
+const processLoadedEntries = (entries: CacheEntry[], options: PreloadOptions): void => {
   let filteredEntries = entries;
 
   if (options.maxAge) {
@@ -205,7 +198,7 @@ export const storeInCache = async (
   sourceLang: string,
   targetLang: string,
   provider: string,
-): Promise<void> => {
+): Promise<boolean | undefined> => {
   if (!text?.trim() || !translation) return;
 
   const key = getCacheKey(text, sourceLang, targetLang, provider);
@@ -214,8 +207,12 @@ export const storeInCache = async (
   memoryCache[key] = translation;
   memoryTimestamps[key] = timestamp;
 
+  // Readest Lite has no IndexedDB: nothing failed, memory is all there is.
+  if (!window.indexedDB) return;
+
+  let db: IDBDatabase | undefined;
   try {
-    const db = await openDatabase();
+    db = await openDatabase();
     const transaction = db.transaction(STORE_NAME, 'readwrite');
     const store = transaction.objectStore(STORE_NAME);
 
@@ -231,19 +228,17 @@ export const storeInCache = async (
 
     store.put(entry);
 
-    return new Promise((resolve, reject) => {
-      transaction.oncomplete = () => {
-        db.close();
-        resolve();
-      };
-
-      transaction.onerror = (event) => {
-        console.error('Error storing in IndexedDB:', event);
-        reject(new Error('Failed to store in IndexedDB'));
-      };
+    // A quota failure can abort the commit after the put request succeeded.
+    await new Promise<void>((resolve, reject) => {
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () => reject(transaction.error);
     });
+    return true;
   } catch (error) {
-    console.error('Error accessing IndexedDB:', error);
+    console.error('Error storing in IndexedDB:', error);
+    return false;
+  } finally {
+    db?.close();
   }
 };
 
@@ -423,12 +418,23 @@ export const getCacheStats = async (
   }
 };
 
-export const pruneCache = async (
-  options: { maxAge?: number; maxEntries?: number; maxSizeInBytes?: number; dryRun?: boolean } = {},
+interface PruneOptions {
+  maxAge?: number;
+  maxEntries?: number;
+  maxSizeInBytes?: number;
+}
+
+export const pruneCache = (options: PruneOptions & { dryRun?: boolean } = {}) =>
+  pruneAndPreload(options);
+
+const pruneAndPreload = async (
+  options: PruneOptions & { dryRun?: boolean },
+  preload?: PreloadOptions,
 ): Promise<number> => {
   const { maxAge, maxEntries, maxSizeInBytes, dryRun = false } = options;
 
   if (!maxAge && !maxEntries && !maxSizeInBytes) {
+    if (preload) await loadCacheFromDB(preload);
     return 0;
   }
 
@@ -441,6 +447,7 @@ export const pruneCache = async (
     return new Promise((resolve) => {
       getAllRequest.onsuccess = () => {
         const entries = getAllRequest.result as CacheEntry[];
+        if (preload) processLoadedEntries(entries, preload);
         // Each limit removes the oldest entries. Count only the ones we keep
         // toward the size limit, even when several limits apply at once.
         entries.sort((a, b) => a.timestamp - b.timestamp);
@@ -487,19 +494,10 @@ export const pruneCache = async (
 export const initCache = async (
   options: {
     preload?: boolean;
-    preloadOptions?: {
-      maxAge?: number;
-      maxEntries?: number;
-      onlyLoadProviders?: string[];
-      onlyLoadLanguages?: { source?: string[]; target?: string[] };
-    };
+    preloadOptions?: PreloadOptions;
     autoPrune?: boolean;
     pruneInterval?: number;
-    pruneOptions?: {
-      maxAge?: number;
-      maxEntries?: number;
-      maxSizeInBytes?: number;
-    };
+    pruneOptions?: PruneOptions;
   } = {},
 ): Promise<() => void> => {
   const {
@@ -517,14 +515,16 @@ export const initCache = async (
     },
   } = options;
 
-  if (preload) {
+  // Startup can reuse the full scan for pruning. Provider filters use their own index.
+  const shareScan = preload && autoPrune && !preloadOptions.onlyLoadProviders?.length;
+  if (preload && !shareScan) {
     await loadCacheFromDB(preloadOptions);
   }
 
   let intervalId: number | null = null;
 
   if (autoPrune) {
-    await pruneCache(pruneOptions);
+    await pruneAndPreload(pruneOptions, shareScan ? preloadOptions : undefined);
 
     intervalId = window.setInterval(async () => {
       await pruneCache(pruneOptions);

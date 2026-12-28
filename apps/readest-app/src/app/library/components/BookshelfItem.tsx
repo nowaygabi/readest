@@ -13,7 +13,7 @@ import { eventDispatcher } from '@/utils/event';
 import { openExternalUrl } from '@/utils/open';
 import { getBookGoodreadsQuery, getGoodreadsSearchUrl } from '@/utils/goodreads';
 import { getOSPlatform } from '@/utils/misc';
-import { getBookPageCount, getSeriesIndex } from '@/utils/book';
+import { getBookPageCount, seriesLabel } from '@/utils/book';
 import { isAudiobook } from '@/utils/audiobook';
 import { throttle } from '@/utils/throttle';
 import { LibraryCoverFitType, LibraryViewModeType } from '@/types/settings';
@@ -24,7 +24,7 @@ import {
   LIBRARY_TOUCH_LONG_PRESS_MOVE_THRESHOLD,
   type BookContextMenuItemId,
 } from '@/app/library/utils/libraryUtils';
-import { isTauriAppPlatform } from '@/services/environment';
+import { isTauriAppPlatform, isWebAppPlatform } from '@/services/environment';
 import { isLocalSendEnabled } from '@/services/localsend/devicePrefs';
 import BookItem from './BookItem';
 import GroupItem from './GroupItem';
@@ -171,18 +171,19 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
     handleShowDetailsBook(book);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const tapBook = useBookTap(openBook, showBookDetailsModal);
+  const { tapBook, opening } = useBookTap(openBook, showBookDetailsModal);
   const focusBook = useBookFocus(showBookDetailsModal);
 
   const handleBookClick = useCallback(
-    (book: Book, byKey?: boolean) => {
+    (book: Book, byKey?: boolean, newTab?: boolean) => {
       if (isSelectMode) {
         toggleSelection(book.hash);
         return;
       }
-      tapBook(book, byKey);
+      if (newTab) void openBook(book, undefined, { newTab });
+      else tapBook(book, byKey);
     },
-    [isSelectMode, tapBook, toggleSelection],
+    [isSelectMode, openBook, tapBook, toggleSelection],
   );
 
   const handleGroupClick = useCallback(
@@ -410,7 +411,7 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const handleOpenItem = useCallback(
-    throttle((byKey?: boolean) => {
+    throttle((byKey?: boolean, newTab?: boolean) => {
       if (isSelectMode) {
         // Each activation sets Shift for itself; a bare click (assistive tech) has none.
         const extend = extendSelection.current;
@@ -419,7 +420,7 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
         return;
       }
       if ('format' in item) {
-        handleBookClick(item as Book, byKey);
+        handleBookClick(item as Book, byKey, newTab);
       } else {
         handleGroupClick(item as BooksGroup);
       }
@@ -446,13 +447,18 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
     [item, itemSelected, isSelectMode, settings.localBooksDir],
   );
 
+  // In a browser, Ctrl/Cmd+click and a middle click open a book in a new tab, as
+  // on a link (#9672).
+  const opensInTab = isWebAppPlatform() && 'format' in item && !isSelectMode;
+
   const { pressing, handlers } = useLongPress({
     touchLongPressMoveThreshold: dragEnabled ? undefined : LIBRARY_TOUCH_LONG_PRESS_MOVE_THRESHOLD,
     onLongPress: () => {
       if (!dragEnabled) handleSelectItem();
     },
-    onTap: () => {
-      if (!dragActive && !pressWasDragged.current) handleOpenItem();
+    onTap: (e) => {
+      if (dragActive || pressWasDragged.current) return;
+      handleOpenItem(false, opensInTab && (e.ctrlKey || e.metaKey));
     },
     suppressTouchContextMenu: appService?.appPlatform === 'web',
     onContextMenu: (e) => {
@@ -465,7 +471,8 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
   });
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' || e.key === ' ') {
+    // A key on a button inside the card (cloud, details) presses that button.
+    if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
       e.preventDefault();
       extendSelection.current = e.shiftKey;
       handleOpenItem(true);
@@ -483,9 +490,7 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
   // through every parent. Books carry their content-hash; groups carry
   // their full group name.
   const seriesIndex =
-    showSeriesIndex && mode === 'grid' && 'format' in item
-      ? getSeriesIndex(item.metadata?.seriesIndex)
-      : undefined;
+    showSeriesIndex && mode === 'grid' && 'format' in item ? seriesLabel(item) : undefined;
   const pageCount =
     showPageCount && 'format' in item && !isAudiobook(item) ? getBookPageCount(item) : undefined;
   const itemDataAttrs =
@@ -533,6 +538,17 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
         }}
         {...itemDataAttrs}
         {...handlers}
+        onMouseDown={(event) => {
+          // Keeps the browser from starting to autoscroll the shelf instead.
+          if (opensInTab && event.button === 1) event.preventDefault();
+        }}
+        onAuxClick={(event) => {
+          // A button inside the card (cloud, details) is not the book.
+          if (!opensInTab || event.button !== 1 || (event.target as Element).closest('button')) {
+            return;
+          }
+          handleOpenItem(false, true);
+        }}
         onPointerDown={(event) => {
           pressWasDragged.current = false;
           handlers.onPointerDown(event);
@@ -569,6 +585,7 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
               coverOnly={coverOnly}
               isSelectMode={isSelectMode}
               bookSelected={itemSelected}
+              opening={opening}
               transferProgress={transferProgress ?? queuedProgress}
               handleBookUpload={handleBookUpload}
               handleBookDownload={handleBookDownload}

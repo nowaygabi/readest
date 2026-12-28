@@ -349,6 +349,28 @@ describe('opdsReq', () => {
     });
   });
 
+  describe('a proxied feed that was redirected', () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    it.each([
+      ['the address the proxy ended at', { 'X-Final-URL': 'https://x.org/opds/' }, '/opds/search'],
+      ['its own address without one', {}, '/search'],
+    ])('resolves links against %s', async (_name, headers: Record<string, string>, expected) => {
+      const fetchSpy = vi.fn(async (url: string) => {
+        const res = new Response('<feed/>', { headers });
+        Object.defineProperty(res, 'url', { value: `https://web.readest.com${url}` });
+        return res;
+      });
+      vi.stubGlobal('fetch', fetchSpy);
+      const { fetchWithAuth } = await import('@/app/opds/utils/opdsReq');
+      const { resolveURL } = await import('@/app/opds/utils/opdsUtils');
+
+      const res = await fetchWithAuth('https://x.org/opds', '', '', true);
+
+      expect(resolveURL('search', res.url)).toBe(`https://x.org${expected}`);
+    });
+  });
+
   describe('Origin header suppression on Tauri (#5698)', () => {
     // tauri-plugin-http appends the webview origin (`tauri://localhost`) as
     // the Origin header of every request unless the caller sets one.
@@ -442,6 +464,33 @@ describe('opdsReq', () => {
       const init = tauriFetchMock.mock.calls[0]![1] as RequestInit;
       const headers = init.headers as Record<string, string>;
       expect(headers['Origin']).toBe('');
+    });
+
+    it('lets the caller cut the HEAD probe off, but only while it runs', async () => {
+      const probe = (signal: AbortSignal) =>
+        probeAuth('https://opds.example.com/feed', 'alice', 's3cret', false, {}, false, signal);
+      const fetchSignal = () => (tauriFetchMock.mock.lastCall![1] as RequestInit).signal!;
+
+      const running = new AbortController();
+      tauriFetchMock.mockImplementationOnce(
+        (_url, { signal }) =>
+          new Promise((_, reject) => signal.addEventListener('abort', () => reject('cancelled'))),
+      );
+      const cutOff = probe(running.signal);
+      running.abort();
+      await expect(cutOff).rejects.toBe('cancelled');
+
+      // The HTTP plugin keeps listening after a request is done, and cancelling
+      // it then rejects where nobody can catch it.
+      const finished = new AbortController();
+      tauriFetchMock.mockResolvedValue(makeResponse({ status: 200 }));
+      await probe(finished.signal);
+      finished.abort();
+      expect(fetchSignal().aborted).toBe(false);
+
+      tauriFetchMock.mockClear();
+      await expect(probe(finished.signal)).rejects.toThrow();
+      expect(tauriFetchMock).not.toHaveBeenCalled();
     });
 
     it('verifies TLS certificates unless the catalog allows self-signed ones', async () => {

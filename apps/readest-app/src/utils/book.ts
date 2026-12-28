@@ -9,7 +9,9 @@ import {
   WritingMode,
 } from '@/types/book';
 import { SUPPORTED_LANGS } from '@/services/constants';
+import { isFeedBook } from '@/services/rss/feedBookUrl';
 import { getLocale, getUserLang, makeSafeFilename } from './misc';
+import { decodeEntities } from './entities';
 import { getStorageType } from './storage';
 import { getDirFromLanguage } from './rtl';
 import { code6392to6391, isValidLang, normalizedLangCode } from './lang';
@@ -115,6 +117,7 @@ export interface Collection {
   name: string;
   position?: string;
   total?: string;
+  volume?: string;
 }
 
 const formatLanguageMap = (x: string | LanguageMap, defaultLang = false): string => {
@@ -237,12 +240,24 @@ export const formatTitle = (title: string | LanguageMap) => {
   return typeof title === 'string' ? title : formatLanguageMap(title);
 };
 
+// Each entity is decoded once: a library search reads the description of every book.
+const decodedEntities = new Map<string, string>();
+const decodeEntity = (entity: string) => {
+  const known = decodedEntities.get(entity);
+  if (known !== undefined) return known;
+  const text = decodeEntities(entity);
+  decodedEntities.set(entity, text);
+  return text;
+};
+
 export const formatDescription = (description?: string | LanguageMap) => {
   if (!description) return '';
   const text = typeof description === 'string' ? description : formatLanguageMap(description);
   return text
-    .replace(/<\/?[^>]+(>|$)/g, '')
-    .replace(/&#\d+;/g, '')
+    .replace(/<[a-z/!?][^>]*(>|$)/gi, '') // in HTML, any other "<" is text: "5 < 6"
+    .replace(/&#?\w+;/g, decodeEntity)
+    .replace(/\u00a0/g, ' ') // a search types a plain space
+    .replace(/[\u00ad\u200b]/g, '') // and no soft hyphen or zero-width space
     .trim();
 };
 
@@ -262,10 +277,43 @@ export const parseSeriesPosition = (position?: string | number): number | undefi
   return Number.isFinite(index) ? index : undefined;
 };
 
-export const formatSeries = (series?: string, seriesIndex?: number) => {
+export const comicSeries = (book: Book) => {
+  if (book.format !== 'CBZ') return;
+  const series = book.metadata?.belongsTo?.series;
+  return Array.isArray(series) ? series[0] : series;
+};
+
+/** The number printed on a comic, such as `12a`, until its series index is edited. */
+export const printedNumber = (book: Book) => {
+  const position = comicSeries(book)?.position;
+  const edited = parseSeriesPosition(position) !== parseSeriesPosition(book.metadata?.seriesIndex);
+  return (!edited && typeof position === 'string' && position.trim()) || undefined;
+};
+
+export const seriesLabel = (book: Book) =>
+  printedNumber(book) ?? getSeriesIndex(book.metadata?.seriesIndex);
+
+const chapterOrder = new Intl.Collator(undefined, { numeric: true });
+
+export const compareComicChapters = (a: Book, b: Book, missingIndex = Infinity) => {
+  const left = comicSeries(a);
+  const right = comicSeries(b);
+  // Chapters not collected in a volume yet follow the volumes.
+  const volume =
+    Number(!left?.volume) - Number(!right?.volume) ||
+    chapterOrder.compare(left?.volume ?? '', right?.volume ?? '');
+  if (volume) return volume;
+  const first = parseSeriesPosition(a.metadata?.seriesIndex) ?? missingIndex;
+  const second = parseSeriesPosition(b.metadata?.seriesIndex) ?? missingIndex;
+  return first === second
+    ? chapterOrder.compare(left?.position ?? '', right?.position ?? '')
+    : first - second;
+};
+
+export const formatSeries = (series?: string, seriesIndex?: number, position?: string) => {
   const name = series?.trim();
   if (!name) return '';
-  const index = getSeriesIndex(seriesIndex);
+  const index = position ?? getSeriesIndex(seriesIndex);
   return index !== undefined ? `${name} #${index}` : name;
 };
 
@@ -313,6 +361,21 @@ export const getPrimaryLanguage = (lang: string | string[] | undefined) => {
     return code6392to6391(normalizedLang) || normalizedLang;
   }
   return 'en';
+};
+
+/**
+ * True when the book has a language its file doesn't declare: one the reader
+ * entered in Book Details, or one from a catalog.
+ */
+export const isBookLanguageSet = (
+  book: Pick<Book, 'metadata'>,
+  fileLanguage: string | string[] | undefined,
+): boolean => {
+  const language = book.metadata?.language;
+  return (
+    isValidLang(Array.isArray(language) ? language[0] : language) &&
+    String(language) !== String(fileLanguage)
+  );
 };
 
 /** The languages a book declares, when it declares more than one. */
@@ -404,7 +467,7 @@ export const setBookGroup = (
 
 /**
  * Stamp a delete so every device hides the book, erasing its reading progress
- * and status when the caller asks for a purge.
+ * and status, and a feed's custom cover, when the caller asks for a purge.
  *
  * `updatedAt` is bumped on purpose here, unlike the group/metadata/cover clocks
  * (#6414): the cloud merge is whole-row last-write-wins, and a delete used to
@@ -433,6 +496,12 @@ export const markBookDeleted = (book: Book, deletedAt: number, purge: boolean) =
     // or the cloud row hands it back.
     book.readingStatus = undefined;
     book.readingStatusUpdatedAt = Math.max(deletedAt, (book.readingStatusUpdatedAt ?? 0) + 1);
+    // A feed has no file to take its cover from again, so the custom one goes
+    // too. It merges on its own clock as well (#9348).
+    if (isFeedBook(book)) {
+      book.coverHash = null;
+      book.coverUpdatedAt = Math.max(deletedAt, (book.coverUpdatedAt ?? 0) + 1);
+    }
   }
 };
 
