@@ -94,6 +94,58 @@ jobs:
           console.log(`Android versionName=${version}, versionCode=${versionCode}`);
           NODE
 
+      - name: Configure permanent Android release signing
+        working-directory: apps/readest-app
+        env:
+          ANDROID_KEY_BASE64: ${{ secrets.ANDROID_KEY_BASE64 }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          test -n "$ANDROID_KEY_BASE64" || { echo "Missing repository secret: ANDROID_KEY_BASE64"; exit 1; }
+          test -n "$ANDROID_KEY_PASSWORD" || { echo "Missing repository secret: ANDROID_KEY_PASSWORD"; exit 1; }
+          test -n "$ANDROID_KEY_ALIAS" || { echo "Missing repository secret: ANDROID_KEY_ALIAS"; exit 1; }
+          base64 --decode <<< "$ANDROID_KEY_BASE64" > "$RUNNER_TEMP/readest-release.jks"
+          python3 <<'PY'
+          from pathlib import Path
+          import re
+
+          gradle = Path("src-tauri/gen/android/app/build.gradle.kts")
+          source = gradle.read_text()
+          if "signingConfigs.create(\"release\")" in source or 'create("release")' in source:
+              raise SystemExit("Release signing config already exists; refusing to patch twice")
+          if "import java.io.FileInputStream" not in source:
+              source = "import java.io.FileInputStream\\n" + source
+          config = """
+          signingConfigs {
+              create("release") {
+                  val keystorePropertiesFile = rootProject.file("keystore.properties")
+                  val keystoreProperties = java.util.Properties()
+                  keystorePropertiesFile.inputStream().use { keystoreProperties.load(it) }
+                  keyAlias = keystoreProperties["keyAlias"] as String
+                  keyPassword = keystoreProperties["password"] as String
+                  storeFile = file(keystoreProperties["storeFile"] as String)
+                  storePassword = keystoreProperties["password"] as String
+              }
+          }
+
+          """
+          if not re.search(r"\\bbuildTypes\\s*\\{", source):
+              raise SystemExit("Could not find buildTypes block in generated Gradle file")
+          source = re.sub(r"(\\bbuildTypes\\s*\\{)", config + r"\\1", source, count=1)
+          release = re.search(r'getByName\\("release"\\)\\s*\\{', source)
+          if not release:
+              raise SystemExit('Could not find getByName("release") block in generated Gradle file')
+          pos = release.end()
+          source = source[:pos] + '\\n        signingConfig = signingConfigs.getByName("release")' + source[pos:]
+          gradle.write_text(source)
+          PY
+          cat > src-tauri/gen/android/keystore.properties <<EOF
+          keyAlias=$ANDROID_KEY_ALIAS
+          password=$ANDROID_KEY_PASSWORD
+          storeFile=$RUNNER_TEMP/readest-release.jks
+          EOF
+
       - name: Add adaptive icon background resource
         working-directory: apps/readest-app
         run: |
