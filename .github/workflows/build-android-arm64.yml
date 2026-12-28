@@ -80,7 +80,7 @@ jobs:
           node <<'NODE'
           const fs = require('node:fs');
           const version = JSON.parse(fs.readFileSync('package.json', 'utf8')).version;
-          const match = /^(\\d+)\\.(\\d+)\\.(\\d+)$/.exec(version);
+          const match = /^(\d+)\\.(\d+)\\.(\d+)$/.exec(version);
           if (!match) throw new Error(`Unsupported app version: ${version}`);
           const [, major, minor, patch] = match.map(Number);
           const versionCode = major * 1_000_000 + minor * 1_000 + patch + Number(process.env.GITHUB_RUN_NUMBER);
@@ -89,7 +89,7 @@ jobs:
           }
           fs.writeFileSync(
             'src-tauri/gen/android/app/tauri.properties',
-            `tauri.android.versionName=${version}\\ntauri.android.versionCode=${versionCode}\\n`,
+            `tauri.android.versionName=${version}\ntauri.android.versionCode=${versionCode}\n`,
           );
           console.log(`Android versionName=${version}, versionCode=${versionCode}`);
           NODE
