@@ -75,6 +75,10 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.*
 
+private class JpegBuffer : ByteArrayOutputStream() {
+    fun toBase64(): String = Base64.encodeToString(buf, 0, count, Base64.NO_WRAP)
+}
+
 @InvokeArg
 class AuthRequestArgs {
     var authUrl: String? = null
@@ -425,6 +429,8 @@ class NativeBridgePlugin(private val activity: Activity): Plugin(activity) {
             // Releasing an unheld lock throws on some OEM builds; ignore.
         }
         multicastLock = null
+        coverScreen?.close()
+        coverScreen = null
         pluginScope.cancel()
         activity.application.unregisterActivityLifecycleCallbacks(lifecycleCallbacks)
         instance = null
@@ -801,14 +807,12 @@ class NativeBridgePlugin(private val activity: Activity): Plugin(activity) {
                                         null,
                                         PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY,
                                     )
-                                    val bytes = ByteArrayOutputStream().use { output ->
-                                        if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 85, output)) {
-                                            throw IOException("Failed to encode PDF cover")
-                                        }
-                                        output.toByteArray()
+                                    val output = JpegBuffer()
+                                    if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 85, output)) {
+                                        throw IOException("Failed to encode PDF cover")
                                     }
                                     JSObject().apply {
-                                        put("coverBase64", Base64.encodeToString(bytes, Base64.NO_WRAP))
+                                        put("coverBase64", output.toBase64())
                                         put("coverMime", "image/jpeg")
                                     }
                                 } finally {
@@ -1897,6 +1901,54 @@ class NativeBridgePlugin(private val activity: Activity): Plugin(activity) {
         invoke.resolve()
     }
 
+    // Created by the first cover screen command (the Android settings panel's
+    // status probe, or the reader with the setting on).
+    private var coverScreen: CoverScreenController? = null
+
+    private fun coverScreen(): CoverScreenController =
+        coverScreen ?: CoverScreenController(activity, pluginScope) { supported, status ->
+            triggerEvent("cover-screen-status", JSObject().apply {
+                put("supported", supported)
+                put("status", status)
+            })
+        }.also { coverScreen = it }
+
+    @Command
+    fun get_cover_screen_status(invoke: Invoke) {
+        pluginScope.launch {
+            val (supported, status) = coverScreen().status()
+            invoke.resolve(JSObject().apply {
+                put("supported", supported)
+                put("status", status)
+            })
+        }
+    }
+
+    @Command
+    fun set_cover_screen_book(invoke: Invoke) {
+        val args = invoke.parseArgs(SetCoverScreenBookRequestArgs::class.java)
+        pluginScope.launch {
+            coverScreen().setBook(CoverScreenController.Book(args))
+            invoke.resolve()
+        }
+    }
+
+    @Command
+    fun start_cover_screen(invoke: Invoke) {
+        pluginScope.launch {
+            coverScreen().start()
+            invoke.resolve()
+        }
+    }
+
+    @Command
+    fun stop_cover_screen(invoke: Invoke) {
+        pluginScope.launch {
+            coverScreen?.stop()
+            invoke.resolve()
+        }
+    }
+
     // ── Sync passphrase keychain ──────────────────────────────────────
     // Backed by EncryptedSharedPreferences, which derives an AES-GCM
     // master key from AndroidKeystore and stores the value-of-keys map
@@ -2685,9 +2737,9 @@ class NativeBridgePlugin(private val activity: Activity): Plugin(activity) {
                                 pluginScope.launch {
                                     try {
                                         val data = withContext(Dispatchers.IO) {
-                                            val out = ByteArrayOutputStream()
+                                            val out = JpegBuffer()
                                             bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)
-                                            Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+                                            out.toBase64()
                                         }
                                         invoke.resolve(JSObject().put("data", data))
                                     } finally {

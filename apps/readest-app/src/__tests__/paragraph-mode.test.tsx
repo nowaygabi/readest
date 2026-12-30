@@ -119,7 +119,7 @@ function createMockView(docs: Document[], initialPrimaryIndex: number) {
   const renderer = {
     primaryIndex: initialPrimaryIndex,
     atStart: false,
-    atEnd: false,
+    atLastPage: false,
     getContents: vi.fn(() => contents),
     nextSection: vi.fn(async () => {
       renderer.primaryIndex = Math.min(renderer.primaryIndex + 1, contents.length - 1);
@@ -309,7 +309,7 @@ describe('paragraph mode', () => {
     const doc = createDoc('<p>First</p><p>Last</p>');
     const { view, renderer } = createMockView([doc], 0);
     renderer.atStart = true;
-    renderer.atEnd = true;
+    renderer.atLastPage = true;
     render(<HookHarness view={{ current: view }} />);
     await waitFor(() => expect(hookApi?.paragraphState.currentRange).toBeTruthy());
     if (direction === 'next') {
@@ -864,10 +864,14 @@ describe('paragraph mode display settings (#5246)', () => {
     defaultFontSize: 20,
     lineHeight: 1.6,
     fontWeight: 400,
+    textThickness: 4,
   } as never;
 
-  const renderOverlayWithFonts = async (fontScale?: number) => {
-    const overlayBookKey = 'overlay-book';
+  const renderOverlayWithFonts = async (
+    fontScale?: number,
+    overlayBookKey = 'overlay-book',
+    viewSettings = fontViewSettings,
+  ) => {
     const doc = createDoc('<p>你好，世界</p>');
     const range = doc.createRange();
     range.selectNodeContents(doc.querySelector('p')!);
@@ -875,7 +879,7 @@ describe('paragraph mode display settings (#5246)', () => {
     const { container } = render(
       <ParagraphOverlay
         bookKey={overlayBookKey}
-        viewSettings={fontViewSettings}
+        viewSettings={viewSettings}
         fontScale={fontScale}
       />,
     );
@@ -913,6 +917,19 @@ describe('paragraph mode display settings (#5246)', () => {
     // grows with the text instead of squeezing bigger text into the same box.
     const frame = paragraphContent.parentElement as HTMLDivElement;
     expect(frame.style.fontSize).toBe('30px');
+  });
+
+  it('draws the paragraph with the Extra Thickness of its own book (#9014)', async () => {
+    const thick = await renderOverlayWithFonts();
+    const plain = await renderOverlayWithFonts(undefined, 'other-book', {
+      ...(fontViewSettings as object),
+      textThickness: 0,
+    } as never);
+
+    const strokeWidth = (element: Element) =>
+      getComputedStyle(element).getPropertyValue('-webkit-text-stroke-width');
+    expect(strokeWidth(thick)).toBe('0.02em');
+    expect(strokeWidth(plain)).toBe('');
   });
 });
 

@@ -66,6 +66,7 @@ import {
   getRangeTextStyleInWebview,
   getTextFromRange,
   getRenderedRunsFromRange,
+  isBackwardSelection,
 } from '@/utils/sel';
 import { getBoundsInCell, getPopupBounds, offsetPosition } from '@/utils/insets';
 import { getTTSMiniPlayerClearance } from '../../utils/ttsMiniPlayerPosition';
@@ -114,6 +115,7 @@ import {
   selectLocationAnnotations,
 } from '../../utils/annotationIndex';
 import { findContentAtPoint } from '../../utils/crossDocSelection';
+import { findNotebookRecord } from '../../utils/notebookDocument';
 import { watchPenEraser } from '../../utils/penEraser';
 import { glossWordRange } from '../../utils/wordlensRuby';
 import {
@@ -383,6 +385,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
   const [clearAnnotationsCount, setClearAnnotationsCount] = useState(0);
   const [exportData, setExportData] = useState<{
     booknoteGroups: { [href: string]: BooknoteGroup };
+    notebook: string;
   } | null>(null);
 
   const [selectedStyle, setSelectedStyle] = useState<HighlightStyle>(
@@ -808,6 +811,8 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
     dragSelectionTo,
     suppressNativeSelectionHandles,
     restoreSelectionRange,
+    restoreNativeSelectionHandles,
+    followLookupThroughPin,
     noteAutoTurnPoint,
     cancelAutoTurn,
     onAutoTurn,
@@ -940,6 +945,8 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
           return;
         }
       }
+      const sel = detail.range.startContainer.ownerDocument?.getSelection();
+      const backward = !!sel?.rangeCount && isBackwardSelection(sel);
       const text = await getAnnotationText(detail.range);
       if (epoch !== footnoteSelectionEpochRef.current) return;
       // A settled footnote-popup selection runs the quick action like one made
@@ -960,6 +967,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
         href: detail.href,
         page: getBookProgress(bookKey)?.page ?? 0,
         popup: true,
+        backward,
         getPopupCfi: detail.getPopupCfi,
       });
     };
@@ -1102,15 +1110,20 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
 
     // 1. Draw native overlays only for notes whose anchor (cfi) lives
     //    inside this section — same as before.
-    activeAnnotations
-      .filter((booknote) => getSectionIndex(view?.book, booknote.cfi) === detail.index)
-      .map((annotation) => {
-        try {
-          view?.addAnnotation(annotation);
-        } catch (err) {
-          console.warn('Failed to add annotation', { annotation, error: err });
-        }
-      });
+    //    The icons of notes come last: a tap goes to what was drawn last.
+    const ownAnnotations = activeAnnotations.filter(
+      (booknote) => getSectionIndex(view?.book, booknote.cfi) === detail.index,
+    );
+    const noteIcons = ownAnnotations
+      .filter(({ note }) => note?.trim())
+      .map((note) => ({ ...note, value: `${NOTE_PREFIX}${note.cfi}` }));
+    [...ownAnnotations, ...noteIcons].forEach((annotation) => {
+      try {
+        view?.addAnnotation(annotation);
+      } catch (err) {
+        console.warn('Failed to add annotation', { annotation, error: err });
+      }
+    });
 
     // 2. Fan out every `global` annotation in this newly-rendered
     //    section, regardless of which section originally anchored it.
@@ -2466,8 +2479,14 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
     else useDictionaryDockStore.getState().setLookup(lookup);
     // The Notebook shows the book the sidebar is on.
     useSidebarStore.getState().setSideBarBookKey(bookKey);
-    const { setNotebookActiveTab, setNotebookPin, setNotebookVisible } =
-      useNotebookStore.getState();
+    const {
+      isNotebookVisible,
+      isNotebookPinned,
+      setNotebookActiveTab,
+      setNotebookPin,
+      setNotebookVisible,
+    } = useNotebookStore.getState();
+    if (selection && !(isNotebookVisible && isNotebookPinned)) followLookupThroughPin(selection);
     setNotebookActiveTab(tab);
     setNotebookPin(true);
     setNotebookVisible(true);
@@ -2994,7 +3013,9 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
     const booknotes = allNotes.filter(
       (note) => note.type !== 'notebook' && note.type !== 'form' && !note.deletedAt,
     );
-    if (booknotes.length === 0) {
+    // The Notebook page is an optional section of the export.
+    const notebook = findNotebookRecord(allNotes)?.note ?? '';
+    if (booknotes.length === 0 && !notebook.trim()) {
       eventDispatcher.dispatch('toast', {
         type: 'info',
         message: _('No annotations to export'),
@@ -3023,7 +3044,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
       });
     });
 
-    setExportData({ booknoteGroups });
+    setExportData({ booknoteGroups, notebook });
     setShowExportDialog(true);
   };
 
@@ -3321,7 +3342,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
       if (
         viewSettings.keepSelectionAfterLookup &&
         selection &&
-        restoreSelectionRange(selection.range)
+        restoreSelectionRange(selection.range, selection.backward)
       ) {
         if (selection.popup) popupRestoredRangeRef.current = selection.range.cloneRange();
         isTextSelected.current = true;
@@ -3335,6 +3356,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
       }
     }
     if (isTextSelected.current && toolButtons.length > 0) {
+      if (selection) restoreNativeSelectionHandles(selection);
       handleShowAnnotPopup();
     } else {
       handleDismissPopupAndSelection();
@@ -3576,6 +3598,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
           progress={getConfig(bookKey)?.progress}
           location={getConfig(bookKey)?.location}
           booknoteGroups={exportData.booknoteGroups}
+          notebook={exportData.notebook}
           onCancel={handleCancelExport}
           onExport={handleConfirmExport}
         />

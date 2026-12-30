@@ -109,8 +109,15 @@ export interface ImportBookOptions {
    * hold other rows than `books` by the time the import is done.
    */
   retired?: Book[];
+  /** Collect obsolete directories for removal after the caller saves the new library rows. */
+  retireAfterSave?: string[];
   /** Notes a new book starts with, such as those of the books it was merged from. */
   booknotes?: BookNote[];
+  /**
+   * The row in `books` this file is a newer version of, whatever its own title and
+   * identifiers say. The book keeps its details and its reading status.
+   */
+  replaces?: Book;
 }
 
 export interface Book {
@@ -150,6 +157,9 @@ export interface Book {
   // a peer re-downloads the cover iff its synced value differs from the local
   // one (issue #4544). Invariant: coverHash === partialMD5(cover.png).
   coverHash?: string | null;
+  // Hash of a cover the user picked that had yet to be uploaded. Until it is,
+  // `coverUpdatedAt` doesn't tell that they picked one (#9772).
+  pickedCoverHash?: string;
 
   createdAt: number;
   updatedAt: number;
@@ -306,6 +316,8 @@ export interface BookLayout {
   trimComicMargins: boolean;
   /* Comics only: show a wide page one half at a time (#9233). */
   splitWidePages: boolean;
+  /* Comics only: turn through the panels of each page (#9249). */
+  panelView: boolean;
   /* Fixed-layout only: freeze the horizontal pan offset of a zoomed page so it
      can't drift sideways out of alignment while scrolling (#5976). */
   lockHorizontalPan: boolean;
@@ -418,6 +430,8 @@ export interface BookFont {
   defaultFontSize: number;
   minimumFontSize: number;
   fontWeight: number;
+  // 0 to 10. Thickens the text of any font, on top of fontWeight (#9014).
+  textThickness: number;
 }
 
 export type ConvertChineseVariant =
@@ -465,6 +479,8 @@ export interface ViewConfig {
   showPaginationButtons: boolean;
   stablePageNumbers: boolean;
   progressStyle: 'percentage' | 'fraction' | 'reference';
+  /** With the app in Chinese, a vertical book's footer writes its numbers as 一二三. */
+  chineseNumerals: boolean;
   referencePageCount: number;
 
   // Styling for the header (section title) and footer (progress readout,
@@ -579,6 +595,9 @@ export interface NoteExportConfig {
   includePageNumber: boolean;
   includeTimestamp: boolean;
   includeChapterSeparator: boolean;
+  // The book's Notebook page, after the highlights. Off by default: the page
+  // is a private workspace (#5928).
+  includeNotebook: boolean;
   linkType: AnnotationLinkType;
   noteSeparator: string;
   useCustomTemplate: boolean;
@@ -849,6 +868,12 @@ export interface BookConfig {
    * `at` is 0 until that page is saved.
    */
   positionTime?: { location: string; at: number; isFirst?: true };
+  /**
+   * The versions of the book this one replaced on import. A reader that had one
+   * open in another window or tab still saves to its folder, so loading this
+   * config looks there too. Device-local like widePages.
+   */
+  replacedHashes?: string[];
 
   lastSyncedAtConfig?: number;
   lastSyncedAtNotes?: number;

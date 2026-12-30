@@ -60,6 +60,7 @@ mod localsend;
 mod macos;
 mod media_proxy;
 mod mobi_parser;
+mod neutts;
 mod nightly_update;
 mod parser_common;
 mod pdf_parser;
@@ -665,8 +666,9 @@ pub fn run() {
         // user namespaces are restricted (Ubuntu 24.04+) that needs a
         // root-owned setuid chrome-sandbox, which only the deb installs:
         // Flatpak, Nix and unpacked builds would abort at startup instead.
-        let cef =
-            tauri_runtime_cef::Cef::default().sandbox(tauri_runtime_cef::SandboxPolicy::Disabled);
+        let cef = tauri_runtime_cef::Cef::default()
+            .enable_features(["JXLImageFormat"])
+            .sandbox(tauri_runtime_cef::SandboxPolicy::Disabled);
         // `READEST_CDP_PORT=9222` starts CEF's DevTools protocol server on that
         // port, so a debugger or test driver can attach over the Chrome DevTools
         // Protocol on 127.0.0.1 (see docs/testing.md). The runtime refuses a
@@ -772,6 +774,11 @@ pub fn run() {
             nightly_update::verify_update_signature,
             #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
             nightly_update::install_nightly_update,
+            neutts::neutts_status,
+            neutts::neutts_install,
+            neutts::neutts_uninstall,
+            neutts::neutts_synthesize,
+            neutts::neutts_unload,
         ])
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_persisted_scope::init())

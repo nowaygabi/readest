@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { BookNote } from '@/types/book';
 import { Insets } from '@/types/misc';
+import { Renderer } from '@/types/view';
 import { useEnv } from '@/context/EnvContext';
 import { useReaderStore } from '@/store/readerStore';
 import { useBookData } from '@/store/bookDataStore';
@@ -17,11 +18,14 @@ import {
   caretWindowPos,
   getCaretPointFromPoint,
   getWordRangeFromPoint,
+  isBackwardSelection,
   isHyphenHandleBugProneRange,
   isPointerInsideSelection,
+  isSteppedSelection,
   Point,
   rangeFromAnchorToPoint,
   repairJumpedSelectionRange,
+  reselectRange,
   splitsChineseByCharacter,
   trimSelectionToPage,
   TextSelection,
@@ -86,6 +90,19 @@ const LOOKUP_PREVIEW = 'readest-lookup-preview';
 // (the inverse of toDocPoint).
 const windowPointOf = (doc: Document, ev: PointerEvent): Point =>
   toWindowPoint(doc, { x: ev.clientX, y: ev.clientY }) ?? { x: ev.clientX, y: ev.clientY };
+
+const isOnScreen = (range: Range, renderer: Renderer) => {
+  const word = range.getBoundingClientRect();
+  const page = range.startContainer.ownerDocument!.defaultView!.frameElement!;
+  const { left, top } = page.getBoundingClientRect();
+  const book = renderer.getBoundingClientRect();
+  return (
+    left + word.left >= book.left &&
+    left + word.right <= book.right &&
+    top + word.top >= book.top &&
+    top + word.bottom <= book.bottom
+  );
+};
 
 export const useTextSelector = (
   bookKey: string,
@@ -441,6 +458,7 @@ export const useTextSelector = (
     if (!win || !sel) return;
     sanitizedGestureRef.current = true;
     const range = sel.getRangeAt(0).cloneRange();
+    const backward = isBackwardSelection(sel);
     guardProgrammaticSelection();
     sel.removeAllRanges();
     await new Promise<void>((resolve) =>
@@ -451,7 +469,7 @@ export const useTextSelector = (
       releaseProgrammaticSelection();
       return;
     }
-    sel.addRange(range);
+    reselectRange(sel, range, backward);
     releaseProgrammaticSelection();
     await makeSelection(sel, index, false, true);
   };
@@ -465,9 +483,10 @@ export const useTextSelector = (
   //
   // Same trick as suppressNativeHandlesForPages: a selection that goes empty
   // for one painted frame drops its native handles, and re-adding the range
-  // programmatically doesn't bring them back (the engine only draws them for a
-  // user-initiated selection). `handlesSuppressed` then hands the job to the
-  // app's own handles, which do stack below the popup.
+  // programmatically doesn't bring them back (Android only draws them for a
+  // user-initiated selection, iOS only with the focus in the book).
+  // `handlesSuppressed` then hands the job to the app's own handles, which do
+  // stack below the popup.
   const suppressNativeSelectionHandles = async (publishIndex?: number) => {
     // Desktop has no grabbers to take away, and the dance would only churn the
     // selection the popup is anchored to.
@@ -486,6 +505,7 @@ export const useTextSelector = (
     const sel = doc.getSelection();
     if (!win || !sel) return;
     const range = sel.getRangeAt(0).cloneRange();
+    const backward = isBackwardSelection(sel);
     guardProgrammaticSelection();
     sel.removeAllRanges();
     await new Promise<void>((resolve) =>
@@ -497,13 +517,40 @@ export const useTextSelector = (
       releaseProgrammaticSelection();
       return;
     }
-    sel.addRange(range);
+    reselectRange(sel, range, backward);
     releaseProgrammaticSelection();
     if (publishIndex !== undefined) {
       await makeSelection(sel, publishIndex, false, true);
     } else {
       setSelection((prev) => (prev ? { ...prev, handlesSuppressed: true } : prev));
     }
+  };
+
+  // iOS draws neither highlight nor handles for a range put back while the focus is
+  // outside the book, where the tap on the toolbar took it. Once the lookup is
+  // closed, give the focus back: iOS draws both again and the app's handles can go.
+  const restoreNativeSelectionHandles = ({ range, segments }: TextSelection) => {
+    // Over several pages only the app's handles reach from one to the next.
+    if (segments || !(appService?.isIOSApp || osPlatform === 'ios')) return;
+    range.startContainer.ownerDocument?.defaultView?.focus();
+    setSelection((prev) => prev && { ...prev, handlesSuppressed: false, quickActionHandled: true });
+  };
+
+  // Pin to Notebook narrows the book, and the paginator keeps the page's first text
+  // in view: the word looked up can end up pages further on. Go to the word once the
+  // pages are laid out again; scrolled, only if it is off screen.
+  const followLookupThroughPin = ({ range, backward, popup }: TextSelection) => {
+    const renderer = getView(bookKey)?.renderer;
+    if (!renderer || popup || bookData?.isFixedLayout) return;
+    const goToWord = () => {
+      if (renderer.scrolled && isOnScreen(range, renderer)) return;
+      const selected = isTextSelected.current;
+      guardProgrammaticSelection();
+      renderer.scrollToAnchor?.(range, selected ? 'selection' : undefined);
+      releaseProgrammaticSelection();
+      if (selected) restoreSelectionRange(range, backward);
+    };
+    renderer.addEventListener('stabilized', goToWord, { once: true });
   };
 
   // Put back a selection the app dropped itself (#6213). The instant dictionary
@@ -517,13 +564,12 @@ export const useTextSelector = (
   // echo is ignored. The published TextSelection is deliberately left untouched:
   // a new object there would read as a fresh selection in the Annotator and run
   // the quick action a second time.
-  const restoreSelectionRange = (range: Range) => {
+  const restoreSelectionRange = (range: Range, backward = false) => {
     const doc = range.startContainer.ownerDocument;
     const sel = doc?.getSelection();
     if (!sel || range.collapsed) return false;
     guardProgrammaticSelection();
-    sel.removeAllRanges();
-    sel.addRange(range);
+    reselectRange(sel, range, backward);
     releaseProgrammaticSelection();
     if (sel.rangeCount === 0) return false;
     isTextSelected.current = true;
@@ -607,9 +653,10 @@ export const useTextSelector = (
     } else {
       wordGestureRef.current = null;
     }
+    const backward = isBackwardSelection(sel);
     if (rebuildRange) {
-      sel.removeAllRanges();
-      sel.addRange(liveRange);
+      reselectRange(sel, liveRange, backward);
+      liveRange = sel.getRangeAt(0);
     }
     // One page holds the live selection: drop a stale one left on another page
     // (the far part of an earlier cross-page selection, or the last vim find
@@ -650,6 +697,7 @@ export const useTextSelector = (
       range,
       index,
       handlesSuppressed: handlesSuppressed || desktopTouch,
+      ...(backward && { backward }),
       ...(navigated && { quickActionHandled: true }),
     });
   };
@@ -660,7 +708,8 @@ export const useTextSelector = (
     // The paginator re-anchored after a re-layout, such as the Notebook pinning
     // beside the page: keep the Android selection pin (handleScroll) on the
     // page it chose, not on an offset from the old layout (#7789).
-    if (reason === 'anchor' && selectionPosition.current !== null) {
+    // It then goes to the word looked up (followLookupThroughPin): 'selection'.
+    if ((reason === 'anchor' || reason === 'selection') && selectionPosition.current !== null) {
       selectionPosition.current = getView(bookKey)?.renderer?.containerPosition ?? null;
     }
   };
@@ -1407,7 +1456,8 @@ export const useTextSelector = (
       // Selection cleared (e.g. clicking outside the selection).
       // Dismiss immediately on all platforms; invalidate pending text extraction.
       selectionPublicationId.current++;
-      navigatedSelectionRef.current = false;
+      // The keys can take it over a lone space on their way: not cleared.
+      if (sel?.isCollapsed !== false) navigatedSelectionRef.current = false;
       if (isTextSelected.current) {
         handleDismissPopup();
         isTextSelected.current = false;
@@ -1617,7 +1667,10 @@ export const useTextSelector = (
       }
       return true;
     }
-    publishSelectionChange(sel, index, touchWordGesture);
+    // Android draws no handles for a selection set from script, and takes away the
+    // ones it had, so the app's take over once a key moves the selection.
+    const handlesSuppressed = osPlatform === 'android' && isSteppedSelection(sel);
+    publishSelectionChange(sel, index, touchWordGesture, handlesSuppressed);
     return false;
   };
   const handleScroll = () => {
@@ -1748,6 +1801,8 @@ export const useTextSelector = (
     dragSelectionTo,
     suppressNativeSelectionHandles,
     restoreSelectionRange,
+    restoreNativeSelectionHandles,
+    followLookupThroughPin,
     // The shared corner auto-turn feed/cancel/subscribe, re-exposed so the range
     // editors can drive the same machine from their overlay handle drags.
     noteAutoTurnPoint,

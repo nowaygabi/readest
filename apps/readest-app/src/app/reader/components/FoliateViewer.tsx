@@ -25,6 +25,7 @@ import { useBrightnessGesture } from '../hooks/useBrightnessGesture';
 import { registerBookmarkPullDoc } from '../utils/bookmarkPullGesture';
 import { claimScrolledBook } from '../utils/scrolledSwipe';
 import { captureImageRenderStyle, type ImageRenderStyle } from '../utils/imageRenderStyle';
+import BookEndPage from './BookEndPage';
 import BrightnessOverlay from './BrightnessOverlay';
 import { usePagination, viewPagination } from '../hooks/usePagination';
 import { useFoliateEvents } from '../hooks/useFoliateEvents';
@@ -79,7 +80,12 @@ import { bindInlineEventHandlers } from '@/utils/inlineEventHandlers';
 import { classifyAndTagStandaloneDiagrams } from '@/utils/imageClassifier';
 import { mountAdditionalFonts, mountCustomFont, mountCustomFonts } from '@/styles/fonts';
 import { mountDarkMonochromeFilter, mountWhiteTransparencyFilter } from '@/utils/imageBackground';
-import { bindSplitPages, splitWidePage } from '@/app/reader/utils/splitWidePages';
+import { bindComicPanels } from '@/app/reader/utils/comicPanels';
+import {
+  bindSplitPages,
+  splitWidePage,
+  withWidePagesAlone,
+} from '@/app/reader/utils/splitWidePages';
 import { trimComicMargins } from '@/app/reader/utils/trimComicMargins';
 import {
   getPDFPage,
@@ -212,8 +218,8 @@ const PositionFollowers: React.FC<{
 };
 
 // Foliate rounds a location down, so the book's last page reads total / total.
-const pageInfoAt = ({ current, next, total }: PageInfo, atEnd: boolean): PageInfo => ({
-  current: atEnd && total > 0 ? total - 1 : current,
+const pageInfoAt = ({ current, next, total }: PageInfo, atLastPage: boolean): PageInfo => ({
+  current: atLastPage && total > 0 ? total - 1 : current,
   next,
   total,
 });
@@ -417,8 +423,8 @@ const FoliateViewer: React.FC<{
     pendingRelocateRef.current = null;
     if (!event) return;
     const detail = event.detail;
-    const atEnd = viewRef.current?.renderer.atEnd || false;
-    const pageInfo = pageInfoAt(detail.location, atEnd);
+    const atLastPage = viewRef.current?.renderer.atLastPage || false;
+    const pageInfo = pageInfoAt(detail.location, atLastPage);
     setProgress(
       bookKey,
       detail.cfi,
@@ -429,7 +435,6 @@ const FoliateViewer: React.FC<{
       detail.time,
       detail.range,
       detail.fraction,
-      atEnd,
     );
     // Only the primary view keeps its pan, as only it keeps its location.
     const panX = getViewState(bookKey)?.isPrimary
@@ -901,10 +906,10 @@ const FoliateViewer: React.FC<{
   // on every lookup the vocabulary records.
   const vocabularyMarksSignature = useVocabularyStore((s) => {
     if (!viewSettings?.wordLensEnabled) return;
-    const { learning, mastered } = s.getLearningAndMastered(
+    const { learning, mastered, grouped } = s.getLearningAndMastered(
       vocabularyLang(getBookData(bookKey)?.book?.primaryLanguage),
     );
-    return JSON.stringify([[...learning], [...mastered]]);
+    return JSON.stringify([[...learning], [...mastered], [...(grouped ?? [])]]);
   });
   useEffect(() => {
     if (!appService) return;
@@ -1170,6 +1175,7 @@ const FoliateViewer: React.FC<{
 
   useEffect(() => {
     let cancelled = false;
+    let removePanels: (() => void) | undefined;
     let removeTransformListeners: (() => void) | undefined;
     let settling: ReturnType<typeof setTimeout> | undefined;
     const loadingTimer = setTimeout(() => setLoading(true), 200);
@@ -1205,7 +1211,10 @@ const FoliateViewer: React.FC<{
       const trimPDF = isPDF && viewSettings.trimPDFMargins;
       if (crop && !trimPDF) withCustomPDFCrop(view, crop);
       const { sections } = bookDoc;
-      await view.open(trimPDF ? withTrimmedPDFMargins(bookDoc, view, crop) : bookDoc);
+      const shownBook = trimPDF ? withTrimmedPDFMargins(bookDoc, view, crop) : bookDoc;
+      await view.open(
+        isPDF && viewSettings.splitWidePages ? withWidePagesAlone(shownBook) : shownBook,
+      );
       // make sure we can listen renderer events after opening book
       if (cancelled) {
         view.close();
@@ -1215,6 +1224,9 @@ const FoliateViewer: React.FC<{
       const { format, hash } = bookData?.book ?? {};
       if (hash && (format === 'CBZ' || format === 'PDF') && viewSettings.splitWidePages) {
         bindSplitPages(view, hash);
+      }
+      if (format === 'CBZ' && hash && viewSettings.panelView) {
+        removePanels = bindComicPanels(view, hash, _, viewSettings.splitWidePages);
       }
       setFoliateView(bookKey, view);
       // Another pane of this feed took in new articles meanwhile.
@@ -1444,6 +1456,7 @@ const FoliateViewer: React.FC<{
       if (navSpinnerTimerRef.current) clearTimeout(navSpinnerTimerRef.current);
       if (librarySearchHighlightTimerRef.current)
         clearTimeout(librarySearchHighlightTimerRef.current);
+      removePanels?.();
       removeTransformListeners?.();
       // ReaderContent closes and removes the view on exit. A trim toggle
       // replaces just the renderer, leaving its book open. Until the new view
@@ -2001,7 +2014,13 @@ const FoliateViewer: React.FC<{
         }}
         {...mouseHandlers}
         {...touchHandlers}
-      />
+      >
+        <BookEndPage
+          bookKey={bookKey}
+          view={viewRef.current}
+          hasTexture={(viewSettings?.backgroundTextureId ?? 'none') !== 'none'}
+        />
+      </div>
       {autoscrollAnchor && <AutoscrollIndicator anchor={autoscrollAnchor} />}
       {/* The copy of the page being read during a page wipe (revealPageWipe):
           over the page, under its header, footer and the controls. Kept

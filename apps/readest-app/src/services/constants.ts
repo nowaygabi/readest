@@ -282,6 +282,11 @@ export const DEFAULT_SYSTEM_SETTINGS: Partial<SystemSettings> = {
   autoCheckUpdates: true,
   updateChannel: 'stable',
   screenWakeLock: false,
+  ttsScreenWakeLock: false,
+  openLinksInApp: false,
+  coverScreenEnabled: false,
+  coverScreenDim: 0,
+  coverScreenFit: 'fit',
   autohideCursor: true,
   screenBrightness: -1, // -1~100, -1 for system default
   autoScreenBrightness: true,
@@ -443,6 +448,7 @@ export const DEFAULT_BOOK_FONT: BookFont = {
   defaultFontSize: 16,
   minimumFontSize: 8,
   fontWeight: 400,
+  textThickness: 0,
 };
 
 export const DEFAULT_BOOK_LAYOUT: BookLayout = {
@@ -461,6 +467,7 @@ export const DEFAULT_BOOK_LAYOUT: BookLayout = {
   webtoonMode: false,
   trimComicMargins: false,
   splitWidePages: false,
+  panelView: false,
   lockHorizontalPan: false,
   noContinuousScroll: false,
   disableClick: false,
@@ -591,6 +598,7 @@ export const DEFAULT_VIEW_CONFIG: ViewConfig = {
   showPaginationButtons: false,
   stablePageNumbers: true,
   progressStyle: 'fraction',
+  chineseNumerals: true,
   referencePageCount: 0,
 
   headerFooterFontSize: 12,
@@ -662,6 +670,7 @@ export const DEFAULT_NOTE_EXPORT_CONFIG: NoteExportConfig = {
   includePageNumber: true,
   includeTimestamp: false,
   includeChapterSeparator: false,
+  includeNotebook: false,
   // Default to the app deeplink in the native app and the universal web link on
   // the web. Inlined platform check avoids a circular import with
   // environment.ts, which imports from this module.
