@@ -127,3 +127,5 @@ jobs:
           path: dist/Readest-Android-ARM64-release.apk
           if-no-files-found: error
           retention-days: 14
+
+# Rebuild after upstream sync 2026-12-30.
