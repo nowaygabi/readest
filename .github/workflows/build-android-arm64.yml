@@ -1,4 +1,5 @@
 # Trigger the Android build after syncing upstream changes.
+# Manual rebuild requested on 2026-12-30.
 name: Build Readest Android ARM64
 
 on:
