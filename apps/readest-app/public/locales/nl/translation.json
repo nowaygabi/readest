@@ -298,6 +298,7 @@
   "Disable Translation": "Vertaling uitschakelen",
   "Scroll": "Scrollen",
   "Overlap Pixels": "Overlap pixels",
+  "Overlap Lines": "Overlappende regels",
   "System Language": "Systemtaal",
   "Security": "Beveiliging",
   "Allow JavaScript": "JavaScript toestaan",
@@ -2491,6 +2492,9 @@
   "Tag Books": "Boeken taggen",
   "Remove All Tags": "Alle tags verwijderen",
   "Create New Tag": "Nieuwe tag maken",
+  "Search or create a tag": "Tag zoeken of maken",
+  "Current Tags": "Huidige tags",
+  "Other Tags": "Andere tags",
   "Tag name": "Tagnaam",
   "No tags yet": "Nog geen tags",
   "Failed to save note. Please try again.": "Notitie opslaan mislukt. Probeer het opnieuw.",
@@ -2726,6 +2730,7 @@
   "Tap": "Tikken",
   "Click": "Klikken",
   "Long Press": "Lang indrukken",
+  "Long Press to Select Text": "Lang indrukken om tekst te selecteren",
   "Weight": "Dikte",
   "Slightly heavier": "Iets dikker",
   "Search history": "Zoekgeschiedenis",
@@ -3453,6 +3458,8 @@
   "Marker": "Marker",
   "Toolbar": "Werkbalk",
   "Extra Request Fields (optional)": "Extra aanvraagvelden (optioneel)",
+  "Text per Request": "Tekst per aanvraag",
+  "Highlights by paragraph": "Markeert per alinea",
   "Add a JSON object to each request. Set a field to null to leave it out.": "Voeg een JSON-object toe aan elke aanvraag. Zet een veld op null om het weg te laten.",
   "Extra request fields must be a JSON object": "Extra aanvraagvelden moeten een JSON-object zijn",
   "{{placeholder}} becomes an ID that stays the same while you translate a book": "{{placeholder}} wordt vervangen door een ID dat gelijk blijft zolang u een boek vertaalt",
@@ -3471,5 +3478,7 @@
   "Mark group as Mastered": "Groep als beheerst markeren",
   "Variants: {{number}}": "Varianten: {{number}}",
   "Inherited from {{word}}": "Overgenomen van {{word}}",
-  "This will replace your hint with “{{hint}}”.": "Je hint wordt vervangen door ‘{{hint}}’."
+  "This will replace your hint with “{{hint}}”.": "Je hint wordt vervangen door ‘{{hint}}’.",
+  "X-Ray has nothing new to read up to your page.": "X-Ray heeft tot aan je pagina niets nieuws te lezen.",
+  "Shown while the device sleeps": "Wordt getoond terwijl het apparaat slaapt"
 }

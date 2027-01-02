@@ -1017,6 +1017,7 @@
   "Scroll": "Aylantirish",
   "Single Section Scroll": "Yagona boʻlim aylantirishi",
   "Overlap Pixels": "Bir-biriga tushish piksellari",
+  "Overlap Lines": "Bir-biriga tushish qatorlari",
   "Hide Scrollbar": "Aylantirish panelini yashirish",
   "Pagination": "Sahifalash",
   "Tap to Paginate": "Sahifalash uchun bosing",
@@ -2491,6 +2492,9 @@
   "Tag Books": "Kitoblarga teg qoʻyish",
   "Remove All Tags": "Barcha teglarni olib tashlash",
   "Create New Tag": "Yangi teg yaratish",
+  "Search or create a tag": "Tegni qidirish yoki yaratish",
+  "Current Tags": "Joriy teglar",
+  "Other Tags": "Boshqa teglar",
   "Tag name": "Teg nomi",
   "No tags yet": "Hali teglar yoʻq",
   "Failed to save note. Please try again.": "Eslatmani saqlab boʻlmadi. Qaytadan urinib koʻring.",
@@ -2726,6 +2730,7 @@
   "Tap": "Bosish",
   "Click": "Chertish",
   "Long Press": "Uzoq bosish",
+  "Long Press to Select Text": "Matnni tanlash uchun uzoq bosish",
   "Weight": "Qalinlik",
   "Slightly heavier": "Biroz qalinroq",
   "Search history": "Qidiruv tarixi",
@@ -3453,6 +3458,8 @@
   "Marker": "Marker",
   "Toolbar": "Asboblar paneli",
   "Extra Request Fields (optional)": "Qoʻshimcha soʻrov maydonlari (ixtiyoriy)",
+  "Text per Request": "Har bir soʻrovdagi matn",
+  "Highlights by paragraph": "Xatboshi bo‘yicha ajratadi",
   "Add a JSON object to each request. Set a field to null to leave it out.": "Har bir soʻrovga JSON obyekt qoʻshing. Maydonni tashlab ketish uchun uni null qiling.",
   "Extra request fields must be a JSON object": "Qoʻshimcha soʻrov maydonlari JSON obyekt boʻlishi kerak",
   "{{placeholder}} becomes an ID that stays the same while you translate a book": "{{placeholder}} oʻrniga kitob tarjima qilinayotganda oʻzgarmaydigan ID qoʻyiladi",
@@ -3471,5 +3478,7 @@
   "Mark group as Mastered": "Guruhni o‘zlashtirilgan deb belgilash",
   "Variants: {{number}}": "Shakllar: {{number}}",
   "Inherited from {{word}}": "Izoh manbasi: {{word}}",
-  "This will replace your hint with “{{hint}}”.": "Izohingiz “{{hint}}” bilan almashtiriladi."
+  "This will replace your hint with “{{hint}}”.": "Izohingiz “{{hint}}” bilan almashtiriladi.",
+  "X-Ray has nothing new to read up to your page.": "Sahifangizgacha X-Ray o‘qiydigan yangi narsa yo‘q.",
+  "Shown while the device sleeps": "Qurilma uyqu rejimida boʻlganda koʻrsatiladi"
 }

@@ -325,6 +325,8 @@ export interface BookLayout {
   disableClick: boolean;
   disableSwipe: boolean;
   disablePullDownToBookmark: boolean;
+  /* A finger held on the page selects no text (#10174). Mobile apps only. */
+  disableLongPressSelect: boolean;
   fullscreenClickArea: boolean;
   swapClickArea: boolean;
   disableDoubleClick: boolean;
@@ -339,6 +341,8 @@ export interface BookLayout {
   vertical: boolean;
   rtl: boolean;
   scrollingOverlap: number;
+  /* Lines a turn in Scrolled Mode shows again, in books that reflow (#10188). */
+  overlapLines: number;
   allowScript: boolean;
   hideScrollbar: boolean;
   /* Auto Scroll (#4998) speed as a percentage; 100 = AUTO_SCROLL_BASE_PX_PER_SEC. */

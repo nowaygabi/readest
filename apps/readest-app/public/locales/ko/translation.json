@@ -297,6 +297,7 @@
   "Disable Translation": "번역 비활성화",
   "Scroll": "스크롤",
   "Overlap Pixels": "겹치는 픽셀",
+  "Overlap Lines": "겹치는 줄",
   "System Language": "시스템 언어",
   "Security": "보안",
   "Allow JavaScript": "JavaScript 허용",
@@ -2428,6 +2429,9 @@
   "Tag Books": "책에 태그 지정",
   "Remove All Tags": "모든 태그 제거",
   "Create New Tag": "새 태그 만들기",
+  "Search or create a tag": "태그 검색 또는 만들기",
+  "Current Tags": "현재 태그",
+  "Other Tags": "다른 태그",
   "Tag name": "태그 이름",
   "No tags yet": "아직 태그가 없습니다",
   "Failed to save note. Please try again.": "노트를 저장하지 못했습니다. 다시 시도해 주세요.",
@@ -2654,6 +2658,7 @@
   "Tap": "탭",
   "Click": "클릭",
   "Long Press": "길게 누르기",
+  "Long Press to Select Text": "길게 눌러 텍스트 선택",
   "Weight": "굵기",
   "Slightly heavier": "약간 더 굵게",
   "Search history": "검색 기록",
@@ -3368,6 +3373,8 @@
   "Marker": "형광펜",
   "Toolbar": "도구 모음",
   "Extra Request Fields (optional)": "추가 요청 필드 (선택 사항)",
+  "Text per Request": "요청당 텍스트",
+  "Highlights by paragraph": "단락 단위로 강조합니다",
   "Add a JSON object to each request. Set a field to null to leave it out.": "각 요청에 JSON 객체를 추가합니다. 필드를 null로 설정하면 전송되지 않습니다.",
   "Extra request fields must be a JSON object": "추가 요청 필드는 JSON 객체여야 합니다",
   "{{placeholder}} becomes an ID that stays the same while you translate a book": "{{placeholder}} 자리에는 책 한 권을 번역하는 동안 바뀌지 않는 ID가 들어갑니다",
@@ -3386,5 +3393,7 @@
   "Mark group as Mastered": "그룹 전체를 익힘으로 표시",
   "Variants: {{number}}": "변형: {{number}}",
   "Inherited from {{word}}": "{{word}}의 힌트 사용",
-  "This will replace your hint with “{{hint}}”.": "내 힌트가 “{{hint}}”(으)로 바뀝니다."
+  "This will replace your hint with “{{hint}}”.": "내 힌트가 “{{hint}}”(으)로 바뀝니다.",
+  "X-Ray has nothing new to read up to your page.": "현재 페이지까지 X-Ray가 새로 읽을 내용이 없습니다.",
+  "Shown while the device sleeps": "기기가 절전 상태일 때 표시됩니다"
 }

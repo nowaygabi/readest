@@ -300,6 +300,7 @@
   "Disable Translation": "تعطيل الترجمة",
   "Scroll": "تمرير",
   "Overlap Pixels": "تداخل البكسلات",
+  "Overlap Lines": "تداخل الأسطر",
   "System Language": "لغة النظام",
   "Security": "الأمان",
   "Allow JavaScript": "السماح بـ JavaScript",
@@ -2743,6 +2744,9 @@
   "Tag Books": "وضع علامات على الكتب",
   "Remove All Tags": "إزالة جميع العلامات",
   "Create New Tag": "إنشاء علامة جديدة",
+  "Search or create a tag": "ابحث عن علامة أو أنشئها",
+  "Current Tags": "العلامات الحالية",
+  "Other Tags": "علامات أخرى",
   "Tag name": "اسم العلامة",
   "No tags yet": "لا توجد علامات بعد",
   "Failed to save note. Please try again.": "تعذّر حفظ الملاحظة. يرجى المحاولة مرة أخرى.",
@@ -3014,6 +3018,7 @@
   "Tap": "نقرة",
   "Click": "نقر",
   "Long Press": "ضغط مطوّل",
+  "Long Press to Select Text": "الضغط المطوّل لتحديد النص",
   "Weight": "سُمك الخط",
   "Slightly heavier": "أكثر سُمكًا قليلًا",
   "Search history": "سجل البحث",
@@ -3793,6 +3798,8 @@
   "Marker": "قلم تمييز",
   "Toolbar": "شريط الأدوات",
   "Extra Request Fields (optional)": "حقول إضافية للطلب (اختياري)",
+  "Text per Request": "النص لكل طلب",
+  "Highlights by paragraph": "التمييز بالفقرة",
   "Add a JSON object to each request. Set a field to null to leave it out.": "أضف كائن JSON إلى كل طلب. اضبط الحقل على null لحذفه.",
   "Extra request fields must be a JSON object": "يجب أن تكون الحقول الإضافية للطلب كائن JSON",
   "{{placeholder}} becomes an ID that stays the same while you translate a book": "يُستبدل {{placeholder}} بمعرّف يبقى نفسه أثناء ترجمة الكتاب",
@@ -3811,5 +3818,7 @@
   "Mark group as Mastered": "تحديد المجموعة كمتقنة",
   "Variants: {{number}}": "الصيغ: {{number}}",
   "Inherited from {{word}}": "التلميح من {{word}}",
-  "This will replace your hint with “{{hint}}”.": "سيُستبدل تلميحك بالنص «{{hint}}»."
+  "This will replace your hint with “{{hint}}”.": "سيُستبدل تلميحك بالنص «{{hint}}».",
+  "X-Ray has nothing new to read up to your page.": "لا جديد أمام X-Ray لقراءته حتى صفحتك.",
+  "Shown while the device sleeps": "يظهر أثناء سكون الجهاز"
 }

@@ -296,6 +296,7 @@
   "Disable Translation": "Übersetzung deaktivieren",
   "Scroll": "Scrollen",
   "Overlap Pixels": "Überlappungspixel",
+  "Overlap Lines": "Überlappungszeilen",
   "System Language": "Systemsprache",
   "Security": "Sicherheit",
   "Allow JavaScript": "JavaScript zulassen",
@@ -2491,6 +2492,9 @@
   "Tag Books": "Bücher taggen",
   "Remove All Tags": "Alle Tags entfernen",
   "Create New Tag": "Neuen Tag erstellen",
+  "Search or create a tag": "Tag suchen oder erstellen",
+  "Current Tags": "Aktuelle Tags",
+  "Other Tags": "Andere Tags",
   "Tag name": "Tag-Name",
   "No tags yet": "Noch keine Tags",
   "Failed to save note. Please try again.": "Notiz konnte nicht gespeichert werden. Bitte versuche es erneut.",
@@ -2726,6 +2730,7 @@
   "Tap": "Tippen",
   "Click": "Klicken",
   "Long Press": "Lange drücken",
+  "Long Press to Select Text": "Lange drücken, um Text auszuwählen",
   "Weight": "Schriftstärke",
   "Slightly heavier": "Etwas kräftiger",
   "Search history": "Suchverlauf",
@@ -3453,6 +3458,8 @@
   "Marker": "Textmarker",
   "Toolbar": "Werkzeugleiste",
   "Extra Request Fields (optional)": "Zusätzliche Anfragefelder (optional)",
+  "Text per Request": "Text pro Anfrage",
+  "Highlights by paragraph": "Hebt absatzweise hervor",
   "Add a JSON object to each request. Set a field to null to leave it out.": "Fügt jeder Anfrage ein JSON-Objekt hinzu. Setzen Sie ein Feld auf null, um es wegzulassen.",
   "Extra request fields must be a JSON object": "Zusätzliche Anfragefelder müssen ein JSON-Objekt sein",
   "{{placeholder}} becomes an ID that stays the same while you translate a book": "{{placeholder}} wird durch eine ID ersetzt, die gleich bleibt, solange Sie ein Buch übersetzen",
@@ -3471,5 +3478,7 @@
   "Mark group as Mastered": "Gruppe als gemeistert markieren",
   "Variants: {{number}}": "Varianten: {{number}}",
   "Inherited from {{word}}": "Übernommen von {{word}}",
-  "This will replace your hint with “{{hint}}”.": "Dein Hinweis wird durch „{{hint}}“ ersetzt."
+  "This will replace your hint with “{{hint}}”.": "Dein Hinweis wird durch „{{hint}}“ ersetzt.",
+  "X-Ray has nothing new to read up to your page.": "Bis zu Ihrer Seite gibt es für X-Ray nichts Neues zu lesen.",
+  "Shown while the device sleeps": "Wird angezeigt, während das Gerät schläft"
 }

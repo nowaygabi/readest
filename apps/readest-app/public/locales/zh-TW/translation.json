@@ -297,6 +297,7 @@
   "Disable Translation": "停用翻譯",
   "Scroll": "捲動",
   "Overlap Pixels": "重疊像素",
+  "Overlap Lines": "重疊行數",
   "System Language": "系統語言",
   "Security": "安全",
   "Allow JavaScript": "允許 JavaScript",
@@ -2428,6 +2429,9 @@
   "Tag Books": "為書籍加上標籤",
   "Remove All Tags": "移除所有標籤",
   "Create New Tag": "建立新標籤",
+  "Search or create a tag": "搜尋或建立標籤",
+  "Current Tags": "目前標籤",
+  "Other Tags": "其他標籤",
   "Tag name": "標籤名稱",
   "No tags yet": "尚無標籤",
   "Failed to save note. Please try again.": "筆記儲存失敗，請重試。",
@@ -2658,6 +2662,7 @@
   "Tap": "輕點",
   "Click": "按一下",
   "Long Press": "長按",
+  "Long Press to Select Text": "長按選取文字",
   "Weight": "字重",
   "Slightly heavier": "稍粗",
   "Search history": "搜尋歷史",
@@ -3368,6 +3373,8 @@
   "Marker": "螢光筆",
   "Toolbar": "工具列",
   "Extra Request Fields (optional)": "額外請求欄位（選填）",
+  "Text per Request": "每次請求的文字",
+  "Highlights by paragraph": "按段落醒目標示",
   "Add a JSON object to each request. Set a field to null to leave it out.": "為每個請求新增一個 JSON 物件。將欄位設為 null 即可不傳送該欄位。",
   "Extra request fields must be a JSON object": "額外請求欄位必須是 JSON 物件",
   "{{placeholder}} becomes an ID that stays the same while you translate a book": "{{placeholder}} 會替換為一個 ID，在翻譯同一本書期間保持不變",
@@ -3386,5 +3393,7 @@
   "Mark group as Mastered": "將整組標示為已掌握",
   "Variants: {{number}}": "變體：{{number}}",
   "Inherited from {{word}}": "沿用「{{word}}」的提示",
-  "This will replace your hint with “{{hint}}”.": "您的提示將替換為「{{hint}}」。"
+  "This will replace your hint with “{{hint}}”.": "您的提示將替換為「{{hint}}」。",
+  "X-Ray has nothing new to read up to your page.": "截至您目前的頁面，X-Ray 沒有新內容可讀。",
+  "Shown while the device sleeps": "裝置休眠時顯示"
 }

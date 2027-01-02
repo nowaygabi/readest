@@ -35,6 +35,7 @@ import {
 } from '@/utils/sel';
 import { paintPdfSelection } from '@/utils/pdfSelection';
 import { getPdfCaretPosition, getPdfCfiRange } from '@/utils/pdfText';
+import { asTextField } from '@/utils/textField';
 import { useAutoPageTurn } from './useAutoPageTurn';
 import { useInstantAnnotation } from './useInstantAnnotation';
 import {
@@ -154,6 +155,8 @@ export const useTextSelector = (
   const pendingTouchSelection = useRef<{ doc: Document; index: number } | null>(null);
   const selectionPosition = useRef<number | null>(null);
   const lastPointerType = useRef<string>('mouse');
+  // Not `lastPointerType`: the touchstart of a pen makes that 'touch'.
+  const pressedPointerType = useRef<string>('mouse');
   // Whether a pointer drag (mouse/touch selection) is currently in progress.
   // Desktop selections defer to pointerup, but a keyboard selection adjustment
   // (#4728) has no pointer drag — handleSelectionchange uses this to refresh the
@@ -592,8 +595,10 @@ export const useTextSelector = (
     setExternalDragPoint,
   });
 
+  // Chromium gives the text selected inside a text field as the page's selection
+  // too, but a collapsed one. It is the field's, not book text (#10221).
   const isValidSelection = (sel: Selection) => {
-    return sel && sel.toString().trim().length > 0 && sel.rangeCount > 0;
+    return sel && !sel.isCollapsed && sel.toString().trim().length > 0 && sel.rangeCount > 0;
   };
 
   const isSameRange = (a: Range, b: Range) =>
@@ -905,8 +910,13 @@ export const useTextSelector = (
   ): boolean => {
     const { clientX, clientY } = event;
     const doc = (event.target as Node).ownerDocument!;
+    const onText = isTextAtPoint(doc, clientX, clientY);
     // A long press on text selects it, PDF text over a scanned page included.
-    if (isTouch && isTextAtPoint(doc, clientX, clientY)) return false;
+    if (isTouch && onText) return false;
+    // A PDF page's image can lie under all of its text. Once some is selected, a
+    // right-click on text or a hold, as on a selection handle, is for the text.
+    if ('getImageAt' in doc && (isTouch || onText) && doc.getSelection()?.isCollapsed === false)
+      return false;
     // A book whose images and tables open on a long press opens the viewer
     // instead (#7145, #6872). PDF images have no file of their own to show, so
     // they keep the menu.
@@ -943,11 +953,23 @@ export const useTextSelector = (
     imageHold.current = { timer, x: clientX, y: clientY };
   };
 
+  const isLongPressOff = (pointerType: string) =>
+    pointerType === 'touch' &&
+    !!appService?.isMobileApp &&
+    !!getViewSettings(bookKey)?.disableLongPressSelect;
+
+  // Chromium asks before a long press selects the word under it. iOS doesn't:
+  // FoliateViewer turns the gesture off natively there (#10174).
+  const handleSelectStart = (ev: Event) => {
+    if (isPointerDown.current && isLongPressOff(pressedPointerType.current)) ev.preventDefault();
+  };
+
   const handlePointerDown = (doc: Document, index: number, ev: PointerEvent) => {
     navigatedSelectionRef.current = false;
     beginSelectionDrag();
     setImageHoldClick(bookKey, null);
     lastPointerType.current = ev.pointerType;
+    pressedPointerType.current = ev.pointerType;
     isTapDismissingPopup.current =
       ev.pointerType !== 'mouse' && (isTextSelected.current || isPopuped.current);
     const selection = ev.pointerType === 'mouse' ? doc.getSelection() : null;
@@ -975,7 +997,7 @@ export const useTextSelector = (
     dragAnchorRef.current = null;
     pdfDragRef.current = null;
 
-    if (isInstantAnnotationEnabled()) {
+    if (isInstantAnnotationEnabled() && !isLongPressOff(ev.pointerType)) {
       const eligible = handleInstantAnnotationPointerDown(doc, index, ev);
       if (!eligible) return;
       const isTouch = ev.pointerType === 'touch' || ev.pointerType === 'pen';
@@ -1706,6 +1728,8 @@ export const useTextSelector = (
   };
 
   const handleContextmenu = (event: Event) => {
+    // Cut, Copy, Paste and Select All are in the system's menu (#10221).
+    if (asTextField(event.target)) return;
     const pointerType = (event as PointerEvent).pointerType || lastPointerType.current;
     const isTouch = pointerType === 'touch' || pointerType === 'pen';
     // Images get Readest's own menu, from a right-click or, on Android, a long
@@ -1798,6 +1822,7 @@ export const useTextSelector = (
     handleShowPopup,
     handleUpToPopup,
     handleContextmenu,
+    handleSelectStart,
     dragSelectionTo,
     suppressNativeSelectionHandles,
     restoreSelectionRange,

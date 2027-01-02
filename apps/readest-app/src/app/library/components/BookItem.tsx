@@ -20,7 +20,8 @@ import { LibraryCoverFitType, LibraryViewModeType } from '@/types/settings';
 import { navigateToLogin } from '@/utils/nav';
 import { isReadestCloudStorageActive } from '@/services/sync/cloudSyncProvider';
 import { isFeedBook } from '@/services/rss/feedBookUrl';
-import { isBookOrbitSyncedBook } from '@/services/bookorbit/librarySync';
+import { isServerSyncedBook } from '@/services/serverBooks';
+import { isShelfEntryHash } from '@/services/opds/types';
 import { isAbsEbook, isAudiobook } from '@/utils/audiobook';
 import { formatAuthors, formatDescription, formatSeries, printedNumber } from '@/utils/book';
 import { splitDuration } from '@/utils/time';
@@ -118,13 +119,13 @@ const BookItem: React.FC<BookItemProps> = ({
   // for an ABS book: it streams from the server and never has
   // uploadedAt/downloadedAt set, so without this check the action would render
   // forever and Upload would always fail.
-  const isCloudOnly = isBookOrbitSyncedBook(book) || !!book.uploadedAt;
+  const isCloudOnly = isServerSyncedBook(book) || !!book.uploadedAt;
   const hasUpdate = !!book.downloadedAt && !!book.metadata?.bookOrbitUpdate;
   const hasCloudAction =
     !isTransferring &&
     !isFeedBook(book) &&
     !isAudiobook(book) &&
-    (isBookOrbitSyncedBook(book)
+    (isServerSyncedBook(book)
       ? !book.downloadedAt || hasUpdate
       : (!book.uploadedAt && isReadestCloudStorageActive(settings)) ||
         (!!book.uploadedAt && !book.downloadedAt));
@@ -135,7 +136,8 @@ const BookItem: React.FC<BookItemProps> = ({
       : { label: _('Upload Book'), state: _('Only on this device'), Icon: LiaCloudUploadAltSolid };
 
   const handleCloudAction = () => {
-    if (isBookOrbitSyncedBook(book)) {
+    // Neither comes from Readest Cloud, which takes an account.
+    if (isServerSyncedBook(book) || isShelfEntryHash(book.hash)) {
       handleBookDownload(book, { queued: false });
       return;
     }
@@ -406,10 +408,18 @@ const BookItem: React.FC<BookItemProps> = ({
               </div>
             )}
             {/* Badges keep an 8px gap. Two buttons side by side sit 44px
-                center to center, so their 44px hit areas meet and don't overlap. */}
+                center to center, so their 44px hit areas meet and don't overlap.
+                On a narrow card that puts the first one on a status badge, so a
+                mouse gets the 8px gap here too, with 32px hit areas moved outward
+                until they meet. */}
             <div
               className='flex shrink-0 items-center justify-center gap-x-2'
-              style={{ '--action-gap': `${36 - iconSize15}px` } as React.CSSProperties}
+              style={
+                {
+                  '--action-gap': `${36 - iconSize15}px`,
+                  '--action-shift': `calc(${16 - iconSize15 / 2}px - 0.25rem)`,
+                } as React.CSSProperties
+              }
             >
               {!appService?.isMobile && (
                 <button
@@ -417,6 +427,7 @@ const BookItem: React.FC<BookItemProps> = ({
                   className={clsx(
                     'show-detail-button touch-target sm:opacity-0 sm:group-hover:opacity-100',
                     mode === 'grid' && 'max-sm:hidden',
+                    'pointer-fine:has-[+.show-cloud-button]:before:w-[32px]! pointer-fine:has-[+.show-cloud-button]:before:-translate-x-(--action-shift) pointer-fine:has-[+.show-cloud-button]:rtl:before:translate-x-(--action-shift)',
                   )}
                   onPointerDown={(e) => e.stopPropagation()}
                   onClick={() => {
@@ -453,6 +464,7 @@ const BookItem: React.FC<BookItemProps> = ({
                   className={clsx(
                     'show-cloud-button touch-target [.show-detail-button+&]:ms-(--action-gap)',
                     mode === 'grid' && 'max-sm:hidden',
+                    'pointer-fine:[.show-detail-button+&]:ms-0 pointer-fine:[.show-detail-button+&]:before:w-[32px]! pointer-fine:[.show-detail-button+&]:before:translate-x-(--action-shift) pointer-fine:[.show-detail-button+&]:rtl:before:-translate-x-(--action-shift)',
                   )}
                   onPointerDown={(e) => e.stopPropagation()}
                   onClick={handleCloudAction}

@@ -453,6 +453,7 @@
   "Code Language": "Kodspråk",
   "Scroll": "Rullning",
   "Overlap Pixels": "Överlappande pixlar",
+  "Overlap Lines": "Överlappande rader",
   "Disable Double Click": "Inaktivera dubbelklick",
   "Animation": "Animation",
   "Paging Animation": "Sidanimation",
@@ -2491,6 +2492,9 @@
   "Tag Books": "Tagga böcker",
   "Remove All Tags": "Ta bort alla taggar",
   "Create New Tag": "Skapa ny tagg",
+  "Search or create a tag": "Sök eller skapa en tagg",
+  "Current Tags": "Nuvarande taggar",
+  "Other Tags": "Andra taggar",
   "Tag name": "Taggnamn",
   "No tags yet": "Inga taggar ännu",
   "Failed to save note. Please try again.": "Det gick inte att spara anteckningen. Försök igen.",
@@ -2726,6 +2730,7 @@
   "Tap": "Tryck",
   "Click": "Klick",
   "Long Press": "Långt tryck",
+  "Long Press to Select Text": "Långt tryck för att markera text",
   "Weight": "Tjocklek",
   "Slightly heavier": "Något tjockare",
   "Search history": "Sökhistorik",
@@ -3453,6 +3458,8 @@
   "Marker": "Märkpenna",
   "Toolbar": "Verktygsfält",
   "Extra Request Fields (optional)": "Extra fält i begäran (valfritt)",
+  "Text per Request": "Text per begäran",
+  "Highlights by paragraph": "Markerar per stycke",
   "Add a JSON object to each request. Set a field to null to leave it out.": "Lägg till ett JSON-objekt i varje begäran. Sätt ett fält till null för att utelämna det.",
   "Extra request fields must be a JSON object": "Extra fält i begäran måste vara ett JSON-objekt",
   "{{placeholder}} becomes an ID that stays the same while you translate a book": "{{placeholder}} ersätts med ett ID som är detsamma så länge du översätter en bok",
@@ -3471,5 +3478,7 @@
   "Mark group as Mastered": "Markera gruppen som behärskad",
   "Variants: {{number}}": "Varianter: {{number}}",
   "Inherited from {{word}}": "Ledtråd från {{word}}",
-  "This will replace your hint with “{{hint}}”.": "Din ledtråd ersätts med ”{{hint}}”."
+  "This will replace your hint with “{{hint}}”.": "Din ledtråd ersätts med ”{{hint}}”.",
+  "X-Ray has nothing new to read up to your page.": "X-Ray har inget nytt att läsa fram till din sida.",
+  "Shown while the device sleeps": "Visas när enheten är i viloläge"
 }

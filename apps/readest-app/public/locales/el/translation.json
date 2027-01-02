@@ -298,6 +298,7 @@
   "Disable Translation": "Απενεργοποίηση μετάφρασης",
   "Scroll": "Κύλιση",
   "Overlap Pixels": "Επικάλυψη εικονοστοιχείων",
+  "Overlap Lines": "Επικάλυψη γραμμών",
   "System Language": "Γλώσσα συστήματος",
   "Security": "Ασφάλεια",
   "Allow JavaScript": "Επιτρέψτε JavaScript",
@@ -2491,6 +2492,9 @@
   "Tag Books": "Προσθήκη ετικετών σε βιβλία",
   "Remove All Tags": "Αφαίρεση όλων των ετικετών",
   "Create New Tag": "Δημιουργία νέας ετικέτας",
+  "Search or create a tag": "Αναζήτηση ή δημιουργία ετικέτας",
+  "Current Tags": "Τρέχουσες ετικέτες",
+  "Other Tags": "Άλλες ετικέτες",
   "Tag name": "Όνομα ετικέτας",
   "No tags yet": "Δεν υπάρχουν ακόμη ετικέτες",
   "Failed to save note. Please try again.": "Αποτυχία αποθήκευσης σημείωσης. Δοκιμάστε ξανά.",
@@ -2726,6 +2730,7 @@
   "Tap": "Πάτημα",
   "Click": "Κλικ",
   "Long Press": "Παρατεταμένο πάτημα",
+  "Long Press to Select Text": "Παρατεταμένο πάτημα για επιλογή κειμένου",
   "Weight": "Πάχος",
   "Slightly heavier": "Ελαφρώς πιο έντονα",
   "Search history": "Ιστορικό αναζήτησης",
@@ -3453,6 +3458,8 @@
   "Marker": "Μαρκαδόρος",
   "Toolbar": "Γραμμή εργαλείων",
   "Extra Request Fields (optional)": "Πρόσθετα πεδία αιτήματος (προαιρετικό)",
+  "Text per Request": "Κείμενο ανά αίτημα",
+  "Highlights by paragraph": "Επισήμανση παραγράφων",
   "Add a JSON object to each request. Set a field to null to leave it out.": "Προσθέστε ένα αντικείμενο JSON σε κάθε αίτημα. Ορίστε ένα πεδίο σε null για να παραλειφθεί.",
   "Extra request fields must be a JSON object": "Τα πρόσθετα πεδία αιτήματος πρέπει να είναι αντικείμενο JSON",
   "{{placeholder}} becomes an ID that stays the same while you translate a book": "Το {{placeholder}} αντικαθίσταται από ένα αναγνωριστικό που μένει ίδιο όσο μεταφράζετε ένα βιβλίο",
@@ -3471,5 +3478,7 @@
   "Mark group as Mastered": "Σήμανση ομάδας ως κατακτημένης",
   "Variants: {{number}}": "Παραλλαγές: {{number}}",
   "Inherited from {{word}}": "Υπόδειξη από {{word}}",
-  "This will replace your hint with “{{hint}}”.": "Η υπόδειξή σας θα αντικατασταθεί με «{{hint}}»."
+  "This will replace your hint with “{{hint}}”.": "Η υπόδειξή σας θα αντικατασταθεί με «{{hint}}».",
+  "X-Ray has nothing new to read up to your page.": "Το X-Ray δεν έχει κάτι νέο να διαβάσει μέχρι τη σελίδα σας.",
+  "Shown while the device sleeps": "Εμφανίζεται όσο η συσκευή είναι σε αναστολή λειτουργίας"
 }

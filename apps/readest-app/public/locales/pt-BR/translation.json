@@ -1040,6 +1040,7 @@
   "Scroll": "Rolar",
   "Single Section Scroll": "Rolagem por seção",
   "Overlap Pixels": "Sobreposição de pixels",
+  "Overlap Lines": "Sobreposição de linhas",
   "Hide Scrollbar": "Ocultar barra de rolagem",
   "Pagination": "Paginação",
   "Tap to Paginate": "Toque para paginar",
@@ -2554,6 +2555,9 @@
   "Tag Books": "Etiquetar livros",
   "Remove All Tags": "Remover todas as etiquetas",
   "Create New Tag": "Criar nova etiqueta",
+  "Search or create a tag": "Pesquisar ou criar uma etiqueta",
+  "Current Tags": "Etiquetas atuais",
+  "Other Tags": "Outras etiquetas",
   "Tag name": "Nome da etiqueta",
   "No tags yet": "Ainda não há etiquetas",
   "Failed to save note. Please try again.": "Não foi possível salvar a nota. Tente novamente.",
@@ -2798,6 +2802,7 @@
   "Tap": "Toque",
   "Click": "Clique",
   "Long Press": "Toque longo",
+  "Long Press to Select Text": "Toque longo para selecionar texto",
   "Weight": "Espessura",
   "Slightly heavier": "Um pouco mais espesso",
   "Search history": "Histórico de pesquisa",
@@ -3538,6 +3543,8 @@
   "Marker": "Marcador",
   "Toolbar": "Barra de ferramentas",
   "Extra Request Fields (optional)": "Campos adicionais da requisição (opcional)",
+  "Text per Request": "Texto por requisição",
+  "Highlights by paragraph": "Destaca por parágrafo",
   "Add a JSON object to each request. Set a field to null to leave it out.": "Adicione um objeto JSON a cada requisição. Defina um campo como null para omiti-lo.",
   "Extra request fields must be a JSON object": "Os campos adicionais da requisição devem ser um objeto JSON",
   "{{placeholder}} becomes an ID that stays the same while you translate a book": "{{placeholder}} é substituído por um ID que permanece o mesmo enquanto você traduz um livro",
@@ -3556,5 +3563,7 @@
   "Mark group as Mastered": "Marcar o grupo como dominado",
   "Variants: {{number}}": "Variantes: {{number}}",
   "Inherited from {{word}}": "Dica herdada de {{word}}",
-  "This will replace your hint with “{{hint}}”.": "Sua dica será substituída por “{{hint}}”."
+  "This will replace your hint with “{{hint}}”.": "Sua dica será substituída por “{{hint}}”.",
+  "X-Ray has nothing new to read up to your page.": "O X-Ray não tem nada de novo para ler até a sua página.",
+  "Shown while the device sleeps": "Exibida enquanto o dispositivo está suspenso"
 }

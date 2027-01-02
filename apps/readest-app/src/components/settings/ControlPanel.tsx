@@ -58,6 +58,7 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
   const [isScrolledMode, setScrolledMode] = useState(viewSettings.scrolled);
   const [noContinuousScroll, setNoContinuousScroll] = useState(viewSettings.noContinuousScroll);
   const [scrollingOverlap, setScrollingOverlap] = useState(viewSettings.scrollingOverlap);
+  const [overlapLines, setOverlapLines] = useState(viewSettings.overlapLines ?? 0);
   const [hideScrollbar, setHideScrollbar] = useState(viewSettings.hideScrollbar || false);
   const [showPaginationButtons, setShowPaginationButtons] = useState(
     viewSettings.showPaginationButtons,
@@ -67,6 +68,9 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
   );
   const [isDisableClick, setIsDisableClick] = useState(viewSettings.disableClick);
   const [isDisableSwipe, setIsDisableSwipe] = useState(viewSettings.disableSwipe);
+  const [isDisableLongPressSelect, setIsDisableLongPressSelect] = useState(
+    viewSettings.disableLongPressSelect ?? false,
+  );
   const [disablePullDownToBookmark, setDisablePullDownToBookmark] = useState(
     viewSettings.disablePullDownToBookmark ?? false,
   );
@@ -247,11 +251,13 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
       scrolled: setScrolledMode,
       noContinuousScroll: setNoContinuousScroll,
       scrollingOverlap: setScrollingOverlap,
+      overlapLines: setOverlapLines,
       hideScrollbar: setHideScrollbar,
       showPaginationButtons: setShowPaginationButtons,
       stablePageNumbers: setStablePageNumbers,
       disableClick: setIsDisableClick,
       disableSwipe: setIsDisableSwipe,
+      disableLongPressSelect: setIsDisableLongPressSelect,
       disablePullDownToBookmark: setDisablePullDownToBookmark,
       swapClickArea: setSwapClickArea,
       animated: setAnimated,
@@ -335,6 +341,12 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
   }, [scrollingOverlap]);
 
   useEffect(() => {
+    if (overlapLines === (viewSettings.overlapLines ?? 0)) return;
+    saveViewSettings(envConfig, bookKey, 'overlapLines', overlapLines, false, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [overlapLines]);
+
+  useEffect(() => {
     if (showPaginationButtons === viewSettings.showPaginationButtons) return;
     saveViewSettings(
       envConfig,
@@ -376,6 +388,19 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
     applyTurnAttributes();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isDisableSwipe]);
+
+  useEffect(() => {
+    if (isDisableLongPressSelect === (viewSettings.disableLongPressSelect ?? false)) return;
+    saveViewSettings(
+      envConfig,
+      bookKey,
+      'disableLongPressSelect',
+      isDisableLongPressSelect,
+      false,
+      false,
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isDisableLongPressSelect]);
 
   useEffect(() => {
     if (disablePullDownToBookmark === (viewSettings.disablePullDownToBookmark ?? false)) return;
@@ -677,7 +702,7 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
           onChange={() => setNoContinuousScroll(!noContinuousScroll)}
           data-setting-id='settings.control.scroll.noContinuousScroll'
         />
-        {bookData?.isFixedLayout && (
+        {bookData?.isFixedLayout ? (
           <NumberInput
             label={_('Overlap Pixels')}
             value={scrollingOverlap}
@@ -687,6 +712,16 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
             max={200}
             step={10}
             data-setting-id='settings.control.overlapPixels'
+          />
+        ) : (
+          <NumberInput
+            label={_('Overlap Lines')}
+            value={overlapLines}
+            onChange={(lines) => setOverlapLines(Math.round(lines))}
+            disabled={!viewSettings.scrolled}
+            min={0}
+            max={3}
+            data-setting-id='settings.control.overlapLines'
           />
         )}
         <SettingsSwitchRow
@@ -710,6 +745,14 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
           onChange={() => setIsDisableSwipe(!isDisableSwipe)}
           data-setting-id='settings.control.swipeToPaginate'
         />
+        {appService?.isMobileApp && (
+          <SettingsSwitchRow
+            label={_('Long Press to Select Text')}
+            checked={!isDisableLongPressSelect}
+            onChange={() => setIsDisableLongPressSelect(!isDisableLongPressSelect)}
+            data-setting-id='settings.control.longPressToSelect'
+          />
+        )}
         <SettingsSwitchRow
           label={appService?.isMobileApp ? _('Tap Both Sides') : _('Click Both Sides')}
           checked={fullscreenClickArea}

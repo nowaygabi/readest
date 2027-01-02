@@ -210,6 +210,7 @@
   "Scroll": "අනුචලනය",
   "Scrolled Mode": "අනුචලන ආකාරය",
   "Overlap Pixels": "අතිච්ඡාදන පික්සල්",
+  "Overlap Lines": "අතිච්ඡාදන පේළි",
   "Disable Double Click": "ද්විත්ව ක්ලික් අබල කරන්න",
   "Animation": "සජීවිකරණය",
   "Paging Animation": "පිටු සජීවිකරණය",
@@ -2491,6 +2492,9 @@
   "Tag Books": "පොත් ටැග් කරන්න",
   "Remove All Tags": "සියලු ටැග් ඉවත් කරන්න",
   "Create New Tag": "නව ටැගයක් සාදන්න",
+  "Search or create a tag": "ටැගයක් සොයන්න හෝ සාදන්න",
+  "Current Tags": "වත්මන් ටැග්",
+  "Other Tags": "වෙනත් ටැග්",
   "Tag name": "ටැගයේ නම",
   "No tags yet": "තවම ටැග් නැත",
   "Failed to save note. Please try again.": "සටහන සුරැකීමට නොහැකි විය. නැවත උත්සාහ කරන්න.",
@@ -2726,6 +2730,7 @@
   "Tap": "තට්ටු කිරීම",
   "Click": "ක්ලික් කිරීම",
   "Long Press": "දිගු එබීම",
+  "Long Press to Select Text": "පෙළ තේරීමට දිගු එබීම",
   "Weight": "ඝනකම",
   "Slightly heavier": "මඳක් ඝනකම්",
   "Search history": "සෙවුම් ඉතිහාසය",
@@ -3453,6 +3458,8 @@
   "Marker": "මාකර් පෑන",
   "Toolbar": "මෙවලම් තීරුව",
   "Extra Request Fields (optional)": "අමතර ඉල්ලීම් ක්ෂේත්‍ර (විකල්ප)",
+  "Text per Request": "ඉල්ලීමකට පෙළ",
+  "Highlights by paragraph": "ඡේද අනුව ඉස්මතු කරයි",
   "Add a JSON object to each request. Set a field to null to leave it out.": "සෑම ඉල්ලීමකටම JSON වස්තුවක් එක් කරන්න. ක්ෂේත්‍රයක් අත්හැරීමට එය null ලෙස සකසන්න.",
   "Extra request fields must be a JSON object": "අමතර ඉල්ලීම් ක්ෂේත්‍ර JSON වස්තුවක් විය යුතුය",
   "{{placeholder}} becomes an ID that stays the same while you translate a book": "{{placeholder}} වෙනුවට, පොතක් පරිවර්තනය කරන අතරතුර නොවෙනස්ව පවතින ID එකක් යෙදේ",
@@ -3471,5 +3478,7 @@
   "Mark group as Mastered": "සමූහයම ප්‍රගුණ කළ ලෙස සලකුණු කරන්න",
   "Variants: {{number}}": "වචන රූප: {{number}}",
   "Inherited from {{word}}": "ඉඟිය ලැබුණේ {{word}} වෙතින්",
-  "This will replace your hint with “{{hint}}”.": "ඔබේ ඉඟිය වෙනුවට “{{hint}}” යෙදේ."
+  "This will replace your hint with “{{hint}}”.": "ඔබේ ඉඟිය වෙනුවට “{{hint}}” යෙදේ.",
+  "X-Ray has nothing new to read up to your page.": "ඔබගේ පිටුව දක්වා X-Ray හට කියවීමට අලුත් කිසිවක් නැත.",
+  "Shown while the device sleeps": "උපාංගය නිද්‍රා තත්ත්වයේ පවතින විට පෙන්වයි"
 }

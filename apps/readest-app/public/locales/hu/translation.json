@@ -927,6 +927,7 @@
   "Scroll": "Görgetés",
   "Single Section Scroll": "Egyszakaszos görgetés",
   "Overlap Pixels": "Átfedési képpontok",
+  "Overlap Lines": "Átfedési sorok",
   "Hide Scrollbar": "Görgetősáv elrejtése",
   "Pagination": "Oldalváltás",
   "Tap to Paginate": "Koppintás a lapozáshoz",
@@ -2491,6 +2492,9 @@
   "Tag Books": "Könyvek címkézése",
   "Remove All Tags": "Összes címke eltávolítása",
   "Create New Tag": "Új címke létrehozása",
+  "Search or create a tag": "Címke keresése vagy létrehozása",
+  "Current Tags": "Jelenlegi címkék",
+  "Other Tags": "További címkék",
   "Tag name": "Címke neve",
   "No tags yet": "Még nincsenek címkék",
   "Failed to save note. Please try again.": "A jegyzet mentése sikertelen. Kérjük, próbáld újra.",
@@ -2726,6 +2730,7 @@
   "Tap": "Koppintás",
   "Click": "Kattintás",
   "Long Press": "Hosszú nyomás",
+  "Long Press to Select Text": "Hosszú nyomás a szöveg kijelöléséhez",
   "Weight": "Vastagság",
   "Slightly heavier": "Kissé vastagabb",
   "Search history": "Keresési előzmények",
@@ -3453,6 +3458,8 @@
   "Marker": "Szövegkiemelő",
   "Toolbar": "Eszköztár",
   "Extra Request Fields (optional)": "További kérésmezők (opcionális)",
+  "Text per Request": "Szöveg kérésenként",
+  "Highlights by paragraph": "Bekezdésenként emel ki",
   "Add a JSON object to each request. Set a field to null to leave it out.": "Adjon egy JSON-objektumot minden kéréshez. Egy mező kihagyásához állítsa null értékre.",
   "Extra request fields must be a JSON object": "A további kérésmezőknek JSON-objektumnak kell lenniük",
   "{{placeholder}} becomes an ID that stays the same while you translate a book": "A {{placeholder}} helyére egy azonosító kerül, amely egy könyv fordítása közben változatlan marad",
@@ -3471,5 +3478,7 @@
   "Mark group as Mastered": "Csoport megjelölése elsajátítottként",
   "Variants: {{number}}": "Változatok: {{number}}",
   "Inherited from {{word}}": "Tipp forrása: {{word}}",
-  "This will replace your hint with “{{hint}}”.": "Az eddigi tipp helyére ez kerül: „{{hint}}”."
+  "This will replace your hint with “{{hint}}”.": "Az eddigi tipp helyére ez kerül: „{{hint}}”.",
+  "X-Ray has nothing new to read up to your page.": "Az Ön oldaláig nincs új olvasnivaló az X-Ray számára.",
+  "Shown while the device sleeps": "Az eszköz alvó állapotában látható"
 }

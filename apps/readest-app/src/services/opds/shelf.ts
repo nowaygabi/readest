@@ -1,11 +1,23 @@
 import type { BookFormat } from '@/types/book';
 import type { BookshelfOPDSList } from '@/types/bookshelf';
 import type { OPDSCatalog, OPDSFeed } from '@/types/opds';
-import { formatContributorName, resolveURL } from '@/app/opds/utils/opdsUtils';
+import {
+  formatContributorName,
+  MIME,
+  parseMediaType,
+  resolveURL,
+} from '@/app/opds/utils/opdsUtils';
 import { getOPDSCoverHref } from './cover';
-import { fetchFeed, getAcquisitionLink, getEntryId, getSubsectionURLs } from './feedChecker';
+import {
+  fetchFeed,
+  getAcquisitionLink,
+  getEntryId,
+  getSubsectionURLs,
+  toPendingItem,
+} from './feedChecker';
 import { getFormatExt } from './formats';
 import { getOPDSLocalizedText, personNames } from './metadata';
+import type { PendingItem } from './types';
 
 /** A book of a catalog list on the bookshelf (#8688). The library doesn't have it. */
 export interface OPDSShelfEntry {
@@ -17,6 +29,8 @@ export interface OPDSShelfEntry {
   updated?: string;
   /** The catalog page that lists it. */
   pageUrl: string;
+  /** Unset when it has no file to download right away, such as a book on sale. */
+  item?: PendingItem;
 }
 
 // "View All" opens the whole list. Some catalogs list every book on one page.
@@ -42,6 +56,11 @@ const readEntries = (page: { feed: OPDSFeed; baseURL: string }, pageUrl: string)
         coverUrl: cover && resolveURL(cover, baseURL),
         updated: pub.metadata.updated ?? pub.metadata.modified,
         pageUrl,
+        // A web page is for the reader to open: the catalog browser does that.
+        item:
+          parseMediaType(file?.type)?.mediaType === MIME.HTML
+            ? undefined
+            : toPendingItem(pub, baseURL),
       });
     }
   }
@@ -65,10 +84,14 @@ const readList = async (
   let failed = false;
   const readLinkedBook = async (url: string) => {
     const before = known.find((entry) => entry.pageUrl === url);
-    if (before) return before;
+    // Kept without its file by a version that couldn't download it from here.
+    if (before?.item) return before;
     const linked = await fetchFeed(url, catalog, signal).catch(() => null);
-    if (!linked) failed = true;
-    const editions = linked ? readEntries(linked, url) : [];
+    if (!linked) {
+      failed = true;
+      return before;
+    }
+    const editions = readEntries(linked, url);
     // The edition with images comes last there.
     const edition = editions.at(-1);
     return editions.every(({ title }) => title === edition?.title) ? edition : undefined;

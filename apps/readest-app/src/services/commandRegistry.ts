@@ -521,9 +521,21 @@ const controlPanelItems = [
     section: 'Scroll',
   },
   {
+    id: 'settings.control.overlapLines',
+    labelKey: _('Overlap Lines'),
+    keywords: ['overlap', 'lines', 'scroll', 'repeat', 'context'],
+    section: 'Scroll',
+  },
+  {
     id: 'settings.control.clickToPaginate',
     labelKey: _('Click to Paginate'),
     keywords: ['click', 'tap', 'paginate', 'page', 'turn'],
+    section: 'Pagination',
+  },
+  {
+    id: 'settings.control.longPressToSelect',
+    labelKey: _('Long Press to Select Text'),
+    keywords: ['long', 'press', 'hold', 'touch', 'select', 'selection', 'text', 'disable', 'lock'],
     section: 'Pagination',
   },
   {
@@ -963,6 +975,7 @@ export const buildCommandRegistry = (options: CommandRegistryOptions): CommandIt
   const deviceRows: Record<string, boolean> = {
     'settings.control.autoFullRefresh': hasEinkRefresh,
     'settings.control.alwaysShowStatusBar': isMobileApp,
+    'settings.control.longPressToSelect': isMobileApp,
     'settings.control.coverScreen': isAndroidApp,
     'settings.control.openLinksInApp': isMobileApp,
     'settings.control.autohideCursor': !isMobile,
